@@ -14,6 +14,8 @@ export const metadata = { title: "EVENT ROSTER // ADMIN" };
 // /my-events; the CSV export is the complete list.
 const MAX_ROSTER_ROWS = 300;
 
+const CARD_FIELD_LABEL = /\b(phone|mobile|branch|department)\b/i;
+
 export default async function AdminEventRosterPage({
   params,
 }: {
@@ -40,6 +42,8 @@ export default async function AdminEventRosterPage({
           name: true,
           code: true,
           matchValue: true,
+          leaderId: true,
+          leader: { select: { name: true } },
           createdAt: true,
           _count: { select: { members: true } },
         },
@@ -68,27 +72,41 @@ export default async function AdminEventRosterPage({
           name: t.name,
           code: formatTeamCode(t.code),
           matchValue: t.matchValue ?? "—",
+          leaderId: t.leaderId,
+          leaderName: t.leader?.name ?? null,
           size: t._count.members,
           status: teamStatus(t._count.members, teamConfig),
         })),
       }
     : null;
 
-  const formFields = parseFormSchema(event.formSchema).map((f) => ({
-    id: f.id,
-    label: f.label,
-  }));
+  // The few answers a member card shows; everything else is in the CSV.
+  // shortcut: picks fields by label (phone/branch), add a "show on roster
+  // card" flag to the form builder if events need other fields on the card.
+  const cardFields = parseFormSchema(event.formSchema)
+    .filter(
+      (f) =>
+        f.id === teamConfig?.matchFieldId || CARD_FIELD_LABEL.test(f.label),
+    )
+    .map((f) => ({ id: f.id, label: f.label }));
 
-  const registrations = event.registrations.map((r) => ({
-    id: r.id,
-    name: r.name,
-    email: r.email,
-    usn: r.usn ?? "—",
-    attended: r.attended,
-    registeredAt: r.registeredAt.toISOString(),
-    responses: (r.responses ?? {}) as Record<string, unknown>,
-    team: r.team?.name ?? null,
-  }));
+  const registrations = event.registrations.map((r) => {
+    const responses = (r.responses ?? {}) as Record<string, unknown>;
+    return {
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      usn: r.usn ?? "—",
+      attended: r.attended,
+      // Only the card's answers: the rest would ride along in the RSC payload
+      // for nothing.
+      responses: Object.fromEntries(
+        cardFields.map((f) => [f.id, responses[f.id]]),
+      ),
+      teamId: r.teamId,
+      team: r.team?.name ?? null,
+    };
+  });
 
   return (
     <div className="space-y-8 p-6 md:p-8">
@@ -100,7 +118,7 @@ export default async function AdminEventRosterPage({
         eventId={event.id}
         registrations={registrations}
         totalRegistrations={event._count.registrations}
-        formFields={formFields}
+        cardFields={cardFields}
         teams={teams}
       />
     </div>
