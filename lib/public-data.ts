@@ -38,6 +38,8 @@ const eventsCached = unstable_cache(
         capacity: true,
         registrationDeadline: true,
         teamConfig: true,
+        // Team events name their match question (e.g. "Branch") in the rule.
+        formSchema: true,
         _count: { select: { registrations: true } },
         // Team events only (no rows otherwise): the card shows "N / 12 TEAMS"
         // and is FULL only when no slot or seat is left.
@@ -50,7 +52,7 @@ const eventsCached = unstable_cache(
       registrationDeadline: e.registrationDeadline?.toISOString() ?? null,
     }));
   },
-  ["public-events-v2"],
+  ["public-events-v3"],
   { tags: [PUBLIC_TAG.events], revalidate: TTL_S },
 );
 

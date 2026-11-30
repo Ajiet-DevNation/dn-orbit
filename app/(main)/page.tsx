@@ -30,7 +30,7 @@ import {
   formatEventTime,
 } from "@/lib/event-format";
 import { orderForDisplay, registrationClosesAt } from "@/lib/event-order";
-import { eventTypeLabel } from "@/lib/forms";
+import { eventTypeLabel, parseFormSchema } from "@/lib/forms";
 import { LEADERBOARD_VISIBLE_USER_FILTER } from "@/lib/leaderboard";
 import { toTitleCase } from "@/lib/names";
 import type { ProjectData } from "@/lib/projects";
@@ -193,6 +193,10 @@ export default async function V2Page() {
             count: teamSizes.length,
             max: teamConfig.maxTeams,
             sizeLabel: teamSizeLabel(teamConfig),
+            matchLabel:
+              parseFormSchema(e.formSchema).find(
+                (f) => f.id === teamConfig.matchFieldId,
+              )?.label ?? null,
           }
         : null,
       // Only surface an explicitly-set deadline. Falling back to the event date

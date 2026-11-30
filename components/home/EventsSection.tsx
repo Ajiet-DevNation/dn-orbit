@@ -40,9 +40,15 @@ export interface EventCardData {
   registeredCount: number;
   /** Organizer-set seat cap, or null for unlimited. */
   capacity: number | null;
-  /** Team events: teams formed so far, the slot cap (null = no cap) and the
-   *  allowed size, e.g. "4–6 members". Null for individual sign-up. */
-  teams: { count: number; max: number | null; sizeLabel: string } | null;
+  /** Team events: teams formed so far, the slot cap (null = no cap), the
+   *  allowed size, e.g. "4–6 members", and the question every member must
+   *  answer alike, e.g. "Branch" (null = none). Null for individual sign-up. */
+  teams: {
+    count: number;
+    max: number | null;
+    sizeLabel: string;
+    matchLabel: string | null;
+  } | null;
   /** Pre-formatted registration deadline, or null when none was set. */
   deadlineLabel: string | null;
   /** Capacity reached — distinct from a passed deadline, so copy can differ. */
@@ -256,6 +262,12 @@ function EventDetail({ data, open }: { data: EventCardData; open: boolean }) {
               }
             />
             <DetailRow label="TEAM SIZE" value={data.teams.sizeLabel} />
+            {data.teams.matchLabel && (
+              <DetailRow
+                label="TEAM RULE"
+                value={`Every member from the same ${data.teams.matchLabel.toLowerCase()} · no inter-${data.teams.matchLabel.toLowerCase()} teams`}
+              />
+            )}
           </>
         ) : (
           <DetailRow

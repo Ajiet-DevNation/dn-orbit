@@ -17,12 +17,12 @@
 //  • Refuses to run until the event_teams migration is applied, which happens
 //    on the production deploy (`prisma migrate deploy` in the build).
 //  • --dry-run prints the target database and the full payload, writes nothing.
-//  • Team branches: teams made while mixing was allowed (2026-11-28 to
-//    2026-11-30) have no stored branch. Each run, under the event row lock,
-//    stores the branch on every team whose members all share one, and clears
-//    it on mixed teams so they take no new joiners. Mixed teams are listed:
-//    an admin removes the off-branch members from the roster, then re-runs
-//    this script so the team is joinable again.
+//  • Team branches: a team's branch is its leader's (the registrant who made
+//    it); a team whose leader was removed keeps the branch all its members
+//    share, or none if they differ (then it takes no new joiners). Teams made
+//    while mixing was allowed (2026-11-28 to 2026-11-30) stored none. Each run,
+//    under the event row lock, writes every team's branch, and lists members
+//    outside it for an admin to remove from the roster.
 //
 // Usage:
 //   bun run scripts/addCtf2Event.ts --dry-run    # show what would be written
@@ -136,14 +136,15 @@ type TeamBranch = {
   name: string;
   /** The branch stored on the team (what joins are checked against). */
   stored: string | null;
-  /** The branch every member shares, or null for a mixed team. */
-  shared: string | null;
-  /** "Name (CSE)" per member, oldest first. */
-  members: string[];
+  /** The branch the team should have: its leader's, or with no leader the
+   *  one every member shares. Null when neither gives one. */
+  branch: string | null;
+  /** "Name (CSE)" for each member outside `branch`, oldest first. */
+  offBranch: string[];
 };
 
-/** Every team of the event, with its stored branch beside the one its members
- *  actually share. A team needs a write when the two differ. */
+/** Every team of the event, with its stored branch beside the one it should
+ *  have. A team needs a write when the two differ. */
 async function teamBranches(
   client: Prisma.TransactionClient,
   config: TeamConfig,
@@ -155,44 +156,52 @@ async function teamBranches(
       id: true,
       name: true,
       matchValue: true,
+      leader: { select: { responses: true } },
       members: {
         orderBy: { registeredAt: "asc" },
         select: { name: true, responses: true },
       },
     },
   });
+  const branchOf = (responses: unknown) =>
+    matchValueFor(config, (responses ?? {}) as Record<string, unknown>);
   return teams.map((t) => {
-    const values = t.members.map((m) =>
-      matchValueFor(config, (m.responses ?? {}) as Record<string, unknown>),
-    );
+    const values = t.members.map((m) => branchOf(m.responses));
+    const branch = t.leader
+      ? branchOf(t.leader.responses)
+      : sharedMatchValue(values);
     return {
       id: t.id,
       name: t.name,
       stored: t.matchValue,
-      shared: sharedMatchValue(values),
-      members: t.members.map(
-        (m, i) => `${m.name} (${values[i] ?? "no answer"})`,
+      branch,
+      offBranch: t.members.flatMap((m, i) =>
+        branch != null && values[i] === branch
+          ? []
+          : [`${m.name} (${values[i] ?? "no answer"})`],
       ),
     };
   });
 }
 
 function printTeamBranches(teams: TeamBranch[]) {
-  const changes = teams.filter((t) => t.stored !== t.shared);
-  const mixed = teams.filter((t) => t.shared == null);
+  const changes = teams.filter((t) => t.stored !== t.branch);
+  const mixed = teams.filter((t) => t.offBranch.length > 0);
   console.log(
-    `Team branches: ${teams.length} teams, ${changes.length} to update, ${mixed.length} mixed.`,
+    `Team branches: ${teams.length} teams, ${changes.length} to update, ${mixed.length} with off-branch members.`,
   );
   for (const t of changes)
     console.log(
-      `  "${t.name}": ${t.stored ?? "(none)"} -> ${t.shared ?? "(none, mixed: closed to joins)"}`,
+      `  "${t.name}": ${t.stored ?? "(none)"} -> ${t.branch ?? "(none: no leader and mixed, closed to joins)"}`,
     );
   if (mixed.length > 0) {
     console.log(
-      "Mixed teams (an admin removes the off-branch members in the roster, then re-run this script):",
+      "Off-branch members (an admin removes them in the roster; joins are checked against the team's branch):",
     );
     for (const t of mixed)
-      console.log(`  "${t.name}": ${t.members.join(", ") || "(no members)"}`);
+      console.log(
+        `  "${t.name}" (${t.branch ?? "no branch"}): ${t.offBranch.join(", ")}`,
+      );
   }
 }
 
@@ -286,10 +295,10 @@ async function main() {
       });
       const teams = await teamBranches(tx, TEAM_CONFIG);
       for (const t of teams) {
-        if (t.stored !== t.shared)
+        if (t.stored !== t.branch)
           await tx.eventTeam.update({
             where: { id: t.id },
-            data: { matchValue: t.shared },
+            data: { matchValue: t.branch },
           });
       }
       return teams;
@@ -297,7 +306,7 @@ async function main() {
     { maxWait: 10_000, timeout: 30_000 },
   );
   printTeamBranches(teams);
-  const changed = teams.filter((t) => t.stored !== t.shared).length;
+  const changed = teams.filter((t) => t.stored !== t.branch).length;
 
   await db.auditLog.create({
     data: {
