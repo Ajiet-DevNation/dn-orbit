@@ -12,6 +12,7 @@ export function PixelDataTable<T>({
   columns,
   empty = "NO RECORDS",
   rowKey,
+  onRowClick,
 }: {
   data: T[];
   columns: PixelColumn<T>[];
@@ -23,6 +24,9 @@ export function PixelDataTable<T>({
    * could carry over onto a different record after a refresh.
    */
   rowKey?: (row: T, index: number) => string | number;
+  /** Makes the whole row clickable. Mouse convenience only: the row must
+   *  also hold a real button doing the same, which is the keyboard path. */
+  onRowClick?: (row: T) => void;
 }) {
   const keyOf =
     rowKey ??
@@ -60,7 +64,11 @@ export function PixelDataTable<T>({
           {data.map((row, i) => (
             <tr
               key={keyOf(row, i)}
-              className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]"
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              className={cn(
+                "border-b border-white/5 last:border-0 hover:bg-white/[0.02]",
+                onRowClick && "cursor-pointer hover:bg-white/[0.04]",
+              )}
             >
               {columns.map((c) => (
                 <td

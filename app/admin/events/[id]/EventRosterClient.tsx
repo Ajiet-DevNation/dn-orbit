@@ -1,14 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   type PixelColumn,
   PixelDataTable,
 } from "@/components/admin/PixelDataTable";
+import { Command, CommandInput } from "@/components/ui/8bit-command";
 import { toast } from "@/components/ui/8bit-toast";
 import { useConfirm } from "@/components/ui/PixelConfirm";
 import { PixelArrow } from "@/components/ui/PixelIcons";
+import { PixelModal } from "@/components/ui/PixelModal";
 import type { TeamStatus } from "@/lib/teams";
 import { errorMessage } from "@/lib/utils";
 
@@ -18,9 +20,10 @@ interface RosterEntry {
   email: string;
   usn: string;
   attended: boolean;
-  registeredAt: string;
+  /** Answers to the card fields only (see cardFields). */
   responses: Record<string, unknown>;
-  /** Team name on a team event; null otherwise or if the team was removed. */
+  /** Team on a team event; null otherwise or if they never joined one. */
+  teamId: string | null;
   team: string | null;
 }
 
@@ -44,36 +47,147 @@ interface TeamsInfo {
   rows: TeamRow[];
 }
 
+interface FormFieldMeta {
+  id: string;
+  label: string;
+}
+
 const TEAM_STATUS_LABEL: Record<TeamStatus, string> = {
   incomplete: "INCOMPLETE",
   complete: "COMPLETE",
   full: "FULL",
 };
 
-interface FormFieldMeta {
-  id: string;
-  label: string;
+/** Opens the popup of registrants who never created or joined a team. */
+const NO_TEAM = "no-team";
+
+const badge = "retro inline-block border-2 px-2 py-1 text-[8px]";
+
+function TeamStatusBadge({
+  status,
+  minSize,
+}: {
+  status: TeamStatus;
+  minSize: number;
+}) {
+  return (
+    <span
+      className={`${badge} ${status === "incomplete" ? "border-[#eab308]/60 text-[#facc15]" : "border-brand text-brand-light"}`}
+      title={
+        status === "incomplete"
+          ? `Needs at least ${minSize} members`
+          : undefined
+      }
+    >
+      {TEAM_STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+// Mirrors formatAnswer() on the organizer-facing roster so the same
+// registration renders identically in both places.
+function fmtValue(v: unknown) {
+  if (Array.isArray(v)) return v.length ? v.map(String).join(", ") : "—";
+  if (v == null || v === "") return "—";
+  return String(v);
+}
+
+function MemberCard({
+  r,
+  fields,
+  busy,
+  onToggle,
+  onRemove,
+}: {
+  r: RosterEntry;
+  fields: FormFieldMeta[];
+  busy: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+}) {
+  const rows: [string, string][] = [
+    ["USN", r.usn],
+    ...fields.map((f): [string, string] => [
+      f.label,
+      fmtValue(r.responses[f.id]),
+    ]),
+  ];
+  return (
+    <li
+      // font-mono: the popup panel is .retro (pixel font), the page isn't;
+      // cards read the same in both.
+      className={`flex flex-col gap-4 border-2 bg-white/[0.02] p-4 font-mono tracking-normal ${r.attended ? "border-brand/60" : "border-white/10"}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <span className="min-w-0 break-words text-sm text-white">{r.name}</span>
+        <span
+          className={`${badge} shrink-0 ${r.attended ? "border-brand text-brand-light" : "border-white/15 text-zinc-500"}`}
+        >
+          {r.attended ? "PRESENT" : "ABSENT"}
+        </span>
+      </div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="retro pt-0.5 text-[8px] tracking-widest text-zinc-500">
+              {label.toUpperCase()}
+            </dt>
+            <dd className="break-words text-white/80">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-auto flex gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onToggle}
+          aria-label={`${r.name} present`}
+          aria-pressed={r.attended}
+          className="retro flex-1 border-2 border-white/15 px-3 py-2 text-[8px] text-white/70 transition-colors hover:border-brand hover:text-brand-light disabled:opacity-50"
+        >
+          {r.attended ? "MARK ABSENT" : "MARK PRESENT"}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onRemove}
+          aria-label={`Remove ${r.name}`}
+          className="retro border-2 border-red-500/40 px-3 py-2 text-[8px] text-red-400 transition-colors hover:bg-red-500/10 disabled:opacity-50"
+        >
+          REMOVE
+        </button>
+      </div>
+    </li>
+  );
 }
 
 export default function EventRosterClient({
   eventId,
   registrations: initial,
   totalRegistrations,
-  formFields,
+  cardFields,
   teams,
 }: {
   eventId: string;
   registrations: RosterEntry[];
   totalRegistrations: number;
-  formFields: FormFieldMeta[];
+  /** Form fields shown on each member card (e.g. branch, phone). */
+  cardFields: FormFieldMeta[];
   /** Team rules and teams for a team event; null for individual sign-up. */
   teams: TeamsInfo | null;
 }) {
-  // Optimistic: flip the row at once and only roll back on failure. Each click
-  // used to router.refresh() the whole roster, re-sending every row (answers
-  // included) on every tap at the door.
+  // Optimistic: flip the card at once and only roll back on failure. Each click
+  // used to router.refresh() the whole roster, re-sending every row on every
+  // tap at the door.
   const [registrations, setRegistrations] = useState(initial);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  // The id (a team's, or NO_TEAM) outlives `open` so the popup keeps its
+  // content while it animates closed.
+  const [popup, setPopup] = useState<{ id: string; open: boolean } | null>(
+    null,
+  );
+  const openPopup = (id: string) => setPopup({ id, open: true });
+  const [query, setQuery] = useState("");
   const router = useRouter();
   const { confirm, dialog } = useConfirm();
 
@@ -109,12 +223,12 @@ export default function EventRosterClient({
     }
   };
 
-  // drop the row here, then refresh so team sizes and totals catch up
+  // drop the card here, then refresh so team sizes and totals catch up
   const remove = async (r: RosterEntry) => {
     const ok = await confirm({
-      title: "DELETE REGISTRATION",
-      message: `Delete ${r.name}'s registration? ${r.team ? `They leave team "${r.team}", and the team is deleted if nobody is left in it. ` : ""}This can't be undone.`,
-      confirmLabel: "DELETE",
+      title: "REMOVE REGISTRANT",
+      message: `Remove ${r.name}? This deletes their registration for the event. ${r.team ? `They leave team "${r.team}", and the team is deleted if nobody is left in it. ` : ""}This can't be undone.`,
+      confirmLabel: "REMOVE",
     });
     if (!ok) return;
     setRowPending(r.id, true);
@@ -127,117 +241,63 @@ export default function EventRosterClient({
       setRegistrations((rows) => rows.filter((x) => x.id !== r.id));
       toast.success(
         data.teamRemoved
-          ? `${r.name} deleted. Team "${r.team}" was empty, so it was deleted too.`
-          : `${r.name} deleted`,
+          ? `${r.name} removed. Team "${r.team}" was empty, so it was deleted too.`
+          : `${r.name} removed`,
       );
       router.refresh();
     } catch (err) {
       toast.error(
-        `Delete failed: ${err instanceof Error ? err.message : "unknown"}`,
+        `Remove failed: ${err instanceof Error ? err.message : "unknown"}`,
       );
     } finally {
       setRowPending(r.id, false);
     }
   };
 
-  // Mirrors formatAnswer() on the organizer-facing roster so the same
-  // registration renders identically in both places.
-  const fmtValue = (v: unknown) => {
-    if (Array.isArray(v)) return v.length ? v.map(String).join(", ") : "—";
-    if (v == null || v === "") return "—";
-    return String(v);
-  };
+  const cards = (rows: RosterEntry[], empty: string) =>
+    rows.length === 0 ? (
+      <div className="retro border-2 border-white/10 px-5 py-10 text-center text-[9px] text-zinc-600">
+        {empty}
+      </div>
+    ) : (
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {rows.map((r) => (
+          <MemberCard
+            key={r.id}
+            r={r}
+            fields={cardFields}
+            busy={pending.has(r.id)}
+            onToggle={() => toggle(r.id, r.attended)}
+            onRemove={() => remove(r)}
+          />
+        ))}
+      </ul>
+    );
 
-  const columns: PixelColumn<RosterEntry>[] = [
-    {
-      key: "name",
-      header: "NAME",
-      render: (r) => <span className="text-white">{r.name}</span>,
-    },
-    {
-      key: "email",
-      header: "EMAIL",
-      render: (r) => <span className="text-white/70">{r.email}</span>,
-    },
-    {
-      key: "usn",
-      header: "USN",
-      render: (r) => <span className="text-white/70">{r.usn}</span>,
-    },
-    ...(teams
-      ? [
-          {
-            key: "team",
-            header: "TEAM",
-            // A badge, not plain text: "NO TEAM" in the name's place read as
-            // a team called that.
-            render: (r: RosterEntry) =>
-              r.team ? (
-                <span className="text-white">{r.team}</span>
-              ) : (
-                <span className="retro inline-block whitespace-nowrap border-2 border-dashed border-[#eab308]/60 px-2 py-1 text-[8px] text-[#facc15]">
-                  NOT IN A TEAM
-                </span>
-              ),
-          },
-        ]
-      : []),
-    ...formFields.map(
-      (f): PixelColumn<RosterEntry> => ({
-        key: `resp_${f.id}`,
-        header: f.label.toUpperCase(),
-        render: (r) => (
-          <span className="text-white/70">{fmtValue(r.responses[f.id])}</span>
-        ),
-      }),
-    ),
-    {
-      key: "status",
-      header: "STATUS",
-      render: (r) => (
-        <span
-          className={`retro inline-block border-2 px-2 py-1 text-[8px] ${r.attended ? "border-brand text-brand-light" : "border-white/15 text-zinc-500"}`}
-        >
-          {r.attended ? "ATTENDED" : "ABSENT"}
-        </span>
-      ),
-    },
-    {
-      key: "actions",
-      header: "ACTIONS",
-      align: "right",
-      render: (r) => (
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            disabled={pending.has(r.id)}
-            onClick={() => toggle(r.id, r.attended)}
-            aria-label={`${r.name} attended`}
-            aria-pressed={r.attended}
-            className="retro border-2 border-white/15 px-3 py-1 text-[8px] text-white/70 transition-colors hover:border-brand hover:text-brand-light disabled:opacity-50"
-          >
-            {r.attended ? "REVOKE" : "MARK ATTENDED"}
-          </button>
-          <button
-            type="button"
-            disabled={pending.has(r.id)}
-            onClick={() => remove(r)}
-            aria-label={`Delete ${r.name}'s registration`}
-            className="retro border-2 border-red-500/40 px-3 py-1 text-[8px] text-red-400 transition-colors hover:bg-red-500/10 disabled:opacity-50"
-          >
-            DELETE
-          </button>
-        </div>
-      ),
-    },
-  ];
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return registrations;
+    return registrations.filter((r) =>
+      [r.name, r.usn, r.email].some((v) => v.toLowerCase().includes(q)),
+    );
+  }, [registrations, query]);
 
   const teamColumns: PixelColumn<TeamRow>[] = teams
     ? [
         {
           key: "name",
           header: "TEAM",
-          render: (t) => <span className="text-white">{t.name}</span>,
+          // The row is clickable too; this button is the keyboard path.
+          render: (t) => (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => openPopup(t.id)}
+              className="text-left text-white underline decoration-white/20 underline-offset-4 hover:decoration-brand-light"
+            >
+              {t.name}
+            </button>
+          ),
         },
         {
           key: "code",
@@ -273,21 +333,24 @@ export default function EventRosterClient({
           header: "STATUS",
           align: "right",
           render: (t) => (
-            <span
-              className={`retro inline-block border-2 px-2 py-1 text-[8px] ${t.status === "incomplete" ? "border-[#eab308]/60 text-[#facc15]" : "border-brand text-brand-light"}`}
-              title={
-                t.status === "incomplete"
-                  ? `Needs at least ${teams.minSize} members`
-                  : undefined
-              }
-            >
-              {TEAM_STATUS_LABEL[t.status]}
-            </span>
+            <TeamStatusBadge status={t.status} minSize={teams.minSize} />
           ),
         },
       ]
     : [];
   const incomplete = teams?.rows.filter((t) => t.status === "incomplete");
+
+  const noTeam = popup?.id === NO_TEAM;
+  const openRow =
+    popup && !noTeam ? teams?.rows.find((t) => t.id === popup.id) : undefined;
+  // A popup whose team was just deleted (its last member removed) closes.
+  const popupOpen = !!popup?.open && (noTeam || openRow != null);
+  const members = popup
+    ? registrations.filter((r) =>
+        noTeam ? r.teamId == null : r.teamId === popup.id,
+      )
+    : [];
+  const present = members.filter((r) => r.attended).length;
 
   return (
     <div className="space-y-4">
@@ -314,10 +377,22 @@ export default function EventRosterClient({
             data={teams.rows}
             columns={teamColumns}
             empty="NO TEAMS YET"
+            onRowClick={(t) => openPopup(t.id)}
           />
+          {teams.withoutTeam > 0 && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => openPopup(NO_TEAM)}
+              className="retro flex w-full items-center justify-between border-2 border-dashed border-[#eab308]/60 px-4 py-3 text-left text-[9px] tracking-widest text-[#facc15] transition-colors hover:bg-[#eab308]/[0.06]"
+            >
+              <span>NOT IN A TEAM</span>
+              <span>{teams.withoutTeam} REGISTERED · VIEW</span>
+            </button>
+          )}
         </div>
       )}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="retro text-[9px] tracking-widest text-zinc-500">
           TOTAL REGISTERED: {totalRegistrations}
           {totalRegistrations > registrations.length &&
@@ -330,11 +405,74 @@ export default function EventRosterClient({
           <PixelArrow dir="down" /> EXPORT CSV
         </a>
       </div>
-      <PixelDataTable
-        data={registrations}
-        columns={columns}
-        empty="NO REGISTRATIONS YET"
-      />
+
+      {/* Team events show members inside each team's popup instead. */}
+      {!teams && (
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <div className="max-w-md px-1.5">
+              <Command shouldFilter={false} className="w-full border-white/10">
+                <CommandInput
+                  value={query}
+                  onValueChange={setQuery}
+                  placeholder="SEARCH · NAME, USN, EMAIL…"
+                  aria-label="Search registrants"
+                  className="text-[10px] uppercase tracking-wider"
+                />
+              </Command>
+            </div>
+            {query.trim() && (
+              <span className="retro px-1.5 text-[8px] tracking-widest text-zinc-600">
+                {filtered.length} / {registrations.length} MATCH
+              </span>
+            )}
+          </div>
+          {cards(
+            filtered,
+            query.trim() ? "NO MATCHING REGISTRANTS" : "NO REGISTRATIONS YET",
+          )}
+        </div>
+      )}
+
+      {teams && (
+        <PixelModal
+          open={popupOpen}
+          onOpenChange={(next) => {
+            if (!next) setPopup((p) => p && { ...p, open: false });
+          }}
+          title={noTeam ? "NOT IN A TEAM" : openRow?.name}
+          description={
+            openRow
+              ? [
+                  `CODE ${openRow.code}`,
+                  `${openRow.size} / ${teams.maxSize} MEMBERS`,
+                  teams.matchLabel && openRow.matchValue !== "—"
+                    ? `${teams.matchLabel.toUpperCase()} ${openRow.matchValue}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : noTeam
+                ? "Registered, but never created or joined a team."
+                : undefined
+          }
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              {openRow && (
+                <TeamStatusBadge
+                  status={openRow.status}
+                  minSize={teams.minSize}
+                />
+              )}
+              <span className={`${badge} border-white/15 text-white/70`}>
+                {present} / {members.length} PRESENT
+              </span>
+            </div>
+            {cards(members, "NOBODY HERE")}
+          </div>
+        </PixelModal>
+      )}
       {dialog}
     </div>
   );
