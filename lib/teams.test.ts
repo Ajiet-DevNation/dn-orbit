@@ -6,6 +6,7 @@ import {
   matchValueFor,
   normalizeTeamCode,
   parseTeamConfig,
+  sharedMatchValue,
   TEAM_CODE_LEN,
   type TeamConfig,
   teamEventFull,
@@ -137,6 +138,17 @@ describe("matchValueFor", () => {
     expect(
       matchValueFor({ ...CTF, matchFieldId: null }, { branch: "CSE" }),
     ).toBeNull();
+  });
+});
+
+describe("sharedMatchValue", () => {
+  it("returns the value only when every member has the same one", () => {
+    expect(sharedMatchValue(["CSE", "CSE", "CSE"])).toBe("CSE");
+    expect(sharedMatchValue(["CSE"])).toBe("CSE");
+    expect(sharedMatchValue(["CSE", "ECE"])).toBeNull();
+    expect(sharedMatchValue(["CSE", null])).toBeNull();
+    expect(sharedMatchValue([null, null])).toBeNull();
+    expect(sharedMatchValue([])).toBeNull();
   });
 });
 

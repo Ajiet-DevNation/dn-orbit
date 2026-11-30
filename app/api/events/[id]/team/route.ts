@@ -248,23 +248,32 @@ export async function POST(req: NextRequest, { params }: Params) {
     );
 
   const responses = (registration.responses ?? {}) as Record<string, unknown>;
-  const matchLabel = (
-    parseFormSchema(event.formSchema).find((f) => f.id === config.matchFieldId)
-      ?.label ?? "answer"
-  ).toLowerCase();
+  const schema = parseFormSchema(event.formSchema);
 
   let outcome: Outcome;
   try {
     outcome = await db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId} FOR UPDATE`;
+        // Re-read the rules under the lock: scripts/addCtf2Event.ts changes
+        // them while holding this row, and a join queued behind that change
+        // must not run on the rules it read before.
+        const locked = await tx.event.findUnique({
+          where: { id: eventId },
+          select: { teamConfig: true },
+        });
+        const rules = parseTeamConfig(locked?.teamConfig);
+        if (!rules) return reject(409, "This event no longer takes teams");
+        const matchLabel = (
+          schema.find((f) => f.id === rules.matchFieldId)?.label ?? "answer"
+        ).toLowerCase();
         return assignTeam(
           tx,
           eventId,
           registration.id,
-          config,
+          rules,
           choice.value,
-          matchValueFor(config, responses),
+          matchValueFor(rules, responses),
           matchLabel,
         );
       },

@@ -182,6 +182,13 @@ export function matchValueFor(
   return v == null || v === "" ? null : String(v);
 }
 
+/** The one value every member shares (from matchValueFor), or null when they
+ *  differ, any is missing, or there are no members. */
+export function sharedMatchValue(values: (string | null)[]): string | null {
+  const [first] = values;
+  return first != null && values.every((v) => v === first) ? first : null;
+}
+
 // ── Team and event state ─────────────────────────────────────────────────────
 
 export type TeamStatus = "incomplete" | "complete" | "full";

@@ -3,7 +3,7 @@
 //
 // ── Why a script and not the admin panel ──────────────────────────────────────
 // CTF 2.0 is a team event (lib/teams.ts): 12 team slots, 4–6 members per team,
-// from any branch. The admin form has no team settings, so
+// every member from the same branch. The admin form has no team settings, so
 // the event's `teamConfig` can only be written here. Keeping the whole event in
 // version control also lets it be reviewed before it reaches production.
 //
@@ -17,6 +17,12 @@
 //  • Refuses to run until the event_teams migration is applied, which happens
 //    on the production deploy (`prisma migrate deploy` in the build).
 //  • --dry-run prints the target database and the full payload, writes nothing.
+//  • Team branches: teams made while mixing was allowed (2026-11-28 to
+//    2026-11-30) have no stored branch. Each run, under the event row lock,
+//    stores the branch on every team whose members all share one, and clears
+//    it on mixed teams so they take no new joiners. Mixed teams are listed:
+//    an admin removes the off-branch members from the roster, then re-runs
+//    this script so the team is joinable again.
 //
 // Usage:
 //   bun run scripts/addCtf2Event.ts --dry-run    # show what would be written
@@ -28,7 +34,12 @@ import type { Prisma } from "@prisma/client";
 import { db } from "../lib/db";
 import type { FormFieldDef } from "../lib/forms";
 import { BRANCHES } from "../lib/recruitment";
-import { teamConfigSchema } from "../lib/teams";
+import {
+  matchValueFor,
+  sharedMatchValue,
+  type TeamConfig,
+  teamConfigSchema,
+} from "../lib/teams";
 import { createEventSchema } from "../lib/validation";
 
 const argv = process.argv.slice(2);
@@ -62,6 +73,7 @@ const FORM_SCHEMA: FormFieldDef[] = [
     type: "dropdown",
     label: "Branch",
     required: true,
+    description: "Every member of a team must be from the same branch.",
     options: [...BRANCHES],
   },
   {
@@ -91,7 +103,7 @@ Rounds:
 • Round 3 · Purpose: the finalists pitch a purpose for Pluton live on stage to a panel of judges
 
 Teams:
-• 4 to 6 members, from any branch
+• 4 to 6 members, all from the same branch
 • 12 team slots, first come, first served
 • Register yourself, then create a team and share its invite code, or join your teammate's team with theirs`;
 
@@ -114,10 +126,75 @@ const TEAM_CONFIG = teamConfigSchema.parse({
   minSize: 4,
   maxSize: 6,
   maxTeams: 12,
-  // Teams may mix branches: the same-branch rule was dropped on 2026-11-28
-  // after teammates from different branches couldn't join each other.
-  matchFieldId: null,
+  // Every member from the same branch. Mixing was allowed 2026-11-28 to
+  // 2026-11-30; see "Team branches" above for the teams made in that window.
+  matchFieldId: FIELD.branch,
 });
+
+type TeamBranch = {
+  id: string;
+  name: string;
+  /** The branch stored on the team (what joins are checked against). */
+  stored: string | null;
+  /** The branch every member shares, or null for a mixed team. */
+  shared: string | null;
+  /** "Name (CSE)" per member, oldest first. */
+  members: string[];
+};
+
+/** Every team of the event, with its stored branch beside the one its members
+ *  actually share. A team needs a write when the two differ. */
+async function teamBranches(
+  client: Prisma.TransactionClient,
+  config: TeamConfig,
+): Promise<TeamBranch[]> {
+  const teams = await client.eventTeam.findMany({
+    where: { eventId: EVENT_ID },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      name: true,
+      matchValue: true,
+      members: {
+        orderBy: { registeredAt: "asc" },
+        select: { name: true, responses: true },
+      },
+    },
+  });
+  return teams.map((t) => {
+    const values = t.members.map((m) =>
+      matchValueFor(config, (m.responses ?? {}) as Record<string, unknown>),
+    );
+    return {
+      id: t.id,
+      name: t.name,
+      stored: t.matchValue,
+      shared: sharedMatchValue(values),
+      members: t.members.map(
+        (m, i) => `${m.name} (${values[i] ?? "no answer"})`,
+      ),
+    };
+  });
+}
+
+function printTeamBranches(teams: TeamBranch[]) {
+  const changes = teams.filter((t) => t.stored !== t.shared);
+  const mixed = teams.filter((t) => t.shared == null);
+  console.log(
+    `Team branches: ${teams.length} teams, ${changes.length} to update, ${mixed.length} mixed.`,
+  );
+  for (const t of changes)
+    console.log(
+      `  "${t.name}": ${t.stored ?? "(none)"} -> ${t.shared ?? "(none, mixed: closed to joins)"}`,
+    );
+  if (mixed.length > 0) {
+    console.log(
+      "Mixed teams (an admin removes the off-branch members in the roster, then re-run this script):",
+    );
+    for (const t of mixed)
+      console.log(`  "${t.name}": ${t.members.join(", ") || "(no members)"}`);
+  }
+}
 
 /** Host only, so the operator can see which database is about to change. */
 function targetHost(): string {
@@ -180,30 +257,52 @@ async function main() {
       : `Event ${EVENT_ID} not found: will CREATE it ${PUBLISH ? "published" : "as a hidden draft"}.`,
   );
   console.log(JSON.stringify({ ...content, organizer: ORGANIZER }, null, 2));
-  if (DRY_RUN) return;
+  if (DRY_RUN) {
+    if (existing) printTeamBranches(await teamBranches(db, TEAM_CONFIG));
+    return;
+  }
 
   const now = new Date();
-  await db.event.upsert({
-    where: { id: EVENT_ID },
-    create: {
-      id: EVENT_ID,
-      ...content,
-      createdBy: organizer.id,
-      bannerUrl: null,
-      isPublished: PUBLISH,
-      // Created by the president: approved, like events an admin makes in the
-      // panel. Publishing stays a separate switch.
-      reviewStatus: "approved",
-      reviewedById: organizer.id,
-      reviewedAt: now,
+  const teams = await db.$transaction(
+    async (tx) => {
+      // The lock the register and team routes take: no join can land between
+      // reading the members and writing the rule and the team branches.
+      await tx.$queryRaw`SELECT id FROM events WHERE id = ${EVENT_ID} FOR UPDATE`;
+      await tx.event.upsert({
+        where: { id: EVENT_ID },
+        create: {
+          id: EVENT_ID,
+          ...content,
+          createdBy: organizer.id,
+          bannerUrl: null,
+          isPublished: PUBLISH,
+          // Created by the president: approved, like events an admin makes in the
+          // panel. Publishing stays a separate switch.
+          reviewStatus: "approved",
+          reviewedById: organizer.id,
+          reviewedAt: now,
+        },
+        update: { ...content, ...(PUBLISH ? { isPublished: true } : {}) },
+      });
+      const teams = await teamBranches(tx, TEAM_CONFIG);
+      for (const t of teams) {
+        if (t.stored !== t.shared)
+          await tx.eventTeam.update({
+            where: { id: t.id },
+            data: { matchValue: t.shared },
+          });
+      }
+      return teams;
     },
-    update: { ...content, ...(PUBLISH ? { isPublished: true } : {}) },
-  });
+    { maxWait: 10_000, timeout: 30_000 },
+  );
+  printTeamBranches(teams);
+  const changed = teams.filter((t) => t.stored !== t.shared).length;
 
   await db.auditLog.create({
     data: {
       action: existing ? "event.update" : "event.create",
-      summary: `${existing ? "Updated" : "Created"} event "${EVENT.title}" via scripts/addCtf2Event.ts${PUBLISH ? " (published)" : ""}`,
+      summary: `${existing ? "Updated" : "Created"} event "${EVENT.title}" via scripts/addCtf2Event.ts${PUBLISH ? " (published)" : ""}${changed ? `; ${changed} team branch(es) updated` : ""}`,
       actorName: organizer.name,
       actorId: organizer.id,
     },
