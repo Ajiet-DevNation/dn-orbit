@@ -279,9 +279,11 @@ model Registration {
   registeredAt DateTime @default(now()) @map("registered_at")
   teamId       String?  @map("team_id")
 
-  user  User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
-  event Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  team  EventTeam? @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  user    User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  event   Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  team    EventTeam? @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  /// The team this registrant created and leads, if any.
+  ledTeam EventTeam? @relation("TeamLeader")
 
   @@unique([eventId, email])
   @@index([userId])
@@ -303,10 +305,14 @@ model EventTeam {
   code       String
   /// The answer every member shares on teamConfig.matchFieldId (e.g. branch).
   matchValue String?  @map("match_value")
+  /// The registrant who created the team. Null once their registration is
+  /// deleted: the team then has no leader.
+  leaderId   String?  @unique @map("leader_id")
   createdAt  DateTime @default(now()) @map("created_at")
 
   event   Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  members Registration[]
+  members Registration[] @relation("TeamMembers")
+  leader  Registration?  @relation("TeamLeader", fields: [leaderId], references: [id], onDelete: SetNull)
 
   @@unique([eventId, code])
   @@unique([eventId, nameKey])

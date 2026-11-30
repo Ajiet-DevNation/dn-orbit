@@ -32,6 +32,9 @@ interface TeamRow {
   name: string;
   code: string;
   matchValue: string;
+  /** Registration id of the creator; null once they were removed. */
+  leaderId: string | null;
+  leaderName: string | null;
   size: number;
   status: TeamStatus;
 }
@@ -95,12 +98,14 @@ function fmtValue(v: unknown) {
 function MemberCard({
   r,
   fields,
+  leader,
   busy,
   onToggle,
   onRemove,
 }: {
   r: RosterEntry;
   fields: FormFieldMeta[];
+  leader: boolean;
   busy: boolean;
   onToggle: () => void;
   onRemove: () => void;
@@ -119,7 +124,14 @@ function MemberCard({
       className={`flex flex-col gap-4 border-2 bg-white/[0.02] p-4 font-mono tracking-normal ${r.attended ? "border-brand/60" : "border-white/10"}`}
     >
       <div className="flex items-start justify-between gap-3">
-        <span className="min-w-0 break-words text-sm text-white">{r.name}</span>
+        <span className="flex min-w-0 flex-col items-start gap-2">
+          <span className="break-words text-sm text-white">{r.name}</span>
+          {leader && (
+            <span className={`${badge} border-[#eab308]/60 text-[#facc15]`}>
+              LEADER
+            </span>
+          )}
+        </span>
         <span
           className={`${badge} shrink-0 ${r.attended ? "border-brand text-brand-light" : "border-white/15 text-zinc-500"}`}
         >
@@ -254,7 +266,11 @@ export default function EventRosterClient({
     }
   };
 
-  const cards = (rows: RosterEntry[], empty: string) =>
+  const cards = (
+    rows: RosterEntry[],
+    empty: string,
+    leaderId?: string | null,
+  ) =>
     rows.length === 0 ? (
       <div className="retro border-2 border-white/10 px-5 py-10 text-center text-[9px] text-zinc-600">
         {empty}
@@ -266,6 +282,7 @@ export default function EventRosterClient({
             key={r.id}
             r={r}
             fields={cardFields}
+            leader={leaderId != null && r.id === leaderId}
             busy={pending.has(r.id)}
             onToggle={() => toggle(r.id, r.attended)}
             onRemove={() => remove(r)}
@@ -345,10 +362,12 @@ export default function EventRosterClient({
     popup && !noTeam ? teams?.rows.find((t) => t.id === popup.id) : undefined;
   // A popup whose team was just deleted (its last member removed) closes.
   const popupOpen = !!popup?.open && (noTeam || openRow != null);
+  const leaderId = openRow?.leaderId ?? null;
   const members = popup
-    ? registrations.filter((r) =>
-        noTeam ? r.teamId == null : r.teamId === popup.id,
-      )
+    ? registrations
+        .filter((r) => (noTeam ? r.teamId == null : r.teamId === popup.id))
+        // Leader first; the rest keep their registration order.
+        .sort((a, b) => Number(b.id === leaderId) - Number(a.id === leaderId))
     : [];
   const present = members.filter((r) => r.attended).length;
 
@@ -444,6 +463,9 @@ export default function EventRosterClient({
           description={
             openRow
               ? [
+                  openRow.leaderName
+                    ? `LEADER ${openRow.leaderName}`
+                    : "NO LEADER",
                   `CODE ${openRow.code}`,
                   `${openRow.size} / ${teams.maxSize} MEMBERS`,
                   teams.matchLabel && openRow.matchValue !== "—"
@@ -469,7 +491,7 @@ export default function EventRosterClient({
                 {present} / {members.length} PRESENT
               </span>
             </div>
-            {cards(members, "NOBODY HERE")}
+            {cards(members, "NOBODY HERE", leaderId)}
           </div>
         </PixelModal>
       )}

@@ -124,7 +124,14 @@ async function assignTeam(
     }
 
     const team = await tx.eventTeam.create({
-      data: { eventId, name: choice.name, nameKey, code, matchValue },
+      data: {
+        eventId,
+        name: choice.name,
+        nameKey,
+        code,
+        matchValue,
+        leaderId: registrationId,
+      },
     });
     await tx.registration.update({
       where: { id: registrationId },
