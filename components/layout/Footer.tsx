@@ -17,6 +17,11 @@ const CONNECT: FooterLinkDef[] = [
     href: "https://www.linkedin.com/company/devnationajiet/",
     external: true,
   },
+  {
+    label: "Instagram",
+    href: "https://www.instagram.com/_devnation/",
+    external: true,
+  },
   { label: "Contact", href: "mailto:aboobakkartwaha@gmail.com" },
 ];
 
