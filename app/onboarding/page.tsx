@@ -138,7 +138,10 @@ export default function OnboardingPage() {
 
     if (result.error) {
       if (result.error.includes("LeetCode")) {
-        toast.error("INVALID LEETCODE USERNAME");
+        // Shown in full under the field: it may carry the ownership code the
+        // member has to add to their LeetCode profile (lib/lc-verify.ts).
+        setFieldErrors({ lcUsername: result.error });
+        toast.error("CHECK YOUR LEETCODE USERNAME");
       } else {
         setServerError(result.error);
       }
