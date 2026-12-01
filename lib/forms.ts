@@ -1,7 +1,7 @@
 // Single source of truth for registration form field definitions and the
 // submission validator shared by the client renderer and the server route.
 
-import { isValidUsnFormat, USN_FORMAT_MESSAGE } from "./usn";
+import { AJIET_USN_MESSAGE, isAjietUsn, normalizeUsn } from "./usn";
 
 export type EventAudience =
   | "members"
@@ -258,7 +258,6 @@ export interface SubmissionInput {
 
 export interface ValidateArgs {
   audience: EventAudience;
-  eventType?: string | null;
   schema: FormFieldDef[];
   usnPattern?: string;
   /** Signed-in approved member — exempts them from USN on the combined tier. */
@@ -285,7 +284,7 @@ function isBlank(v: unknown): boolean {
 }
 
 export function validateSubmission(args: ValidateArgs): ValidateResult {
-  const { audience, eventType, schema, input } = args;
+  const { audience, schema, input } = args;
   const errors: Record<string, string> = {};
   const responses: Record<string, unknown> = {};
 
@@ -299,17 +298,15 @@ export function validateSubmission(args: ValidateArgs): ValidateResult {
 
   let usn: string | undefined;
   if (usnRequiredFor(audience, !!args.isMember)) {
-    const rawUsn = input.usn ?? "";
-    usn = rawUsn.trim();
+    // Every audience that asks for a USN is AJIET-only, so it must be a real
+    // AJIET USN. Stored uppercase without spaces, however it was typed.
+    usn = normalizeUsn(input.usn ?? "");
     if (!usn) {
       errors.usn = "USN / College ID is required";
     } else if (usn.length > MAX_USN_LEN) {
       errors.usn = "USN is too long";
-    } else if (
-      eventType?.toUpperCase() === "CAPTURE_THE_FLAG" &&
-      !isValidUsnFormat(rawUsn)
-    ) {
-      errors.usn = USN_FORMAT_MESSAGE;
+    } else if (!isAjietUsn(usn)) {
+      errors.usn = AJIET_USN_MESSAGE;
     } else if (args.usnPattern && isSafePattern(args.usnPattern)) {
       try {
         if (!new RegExp(args.usnPattern).test(usn)) {

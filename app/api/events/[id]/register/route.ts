@@ -124,7 +124,6 @@ export async function POST(req: NextRequest, { params }: Params) {
   const schema = parseFormSchema(event.formSchema);
   const result = validateSubmission({
     audience,
-    eventType: event.eventType,
     isMember,
     schema,
     input,

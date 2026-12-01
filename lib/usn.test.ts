@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  AJIET_USN_REGEX,
-  isAjietUsn,
-  isValidUsnFormat,
-  USN_FORMAT_REGEX,
-} from "./usn";
+import { AJIET_USN_REGEX, isAjietUsn, normalizeUsn } from "./usn";
 
 describe("isAjietUsn", () => {
   test("accepts a canonical AJIET USN", () => {
@@ -37,6 +32,19 @@ describe("isAjietUsn", () => {
     expect(isAjietUsn("")).toBe(false);
   });
 
+  test("admission year must be 2015 up to this year", () => {
+    const now = new Date("2026-12-01T00:00:00Z");
+    expect(isAjietUsn("4JK15CS001", now)).toBe(true);
+    expect(isAjietUsn("4JK26CS001", now)).toBe(true);
+    expect(isAjietUsn("4JK14CS001", now)).toBe(false);
+    expect(isAjietUsn("4JK27CS001", now)).toBe(false);
+    expect(isAjietUsn("4JK99CI123", now)).toBe(false);
+  });
+
+  test("spaces inside are ignored", () => {
+    expect(isAjietUsn("4JK 24 CI 123")).toBe(true);
+  });
+
   test("rejects nullish input", () => {
     expect(isAjietUsn(null)).toBe(false);
     expect(isAjietUsn(undefined)).toBe(false);
@@ -47,22 +55,9 @@ describe("isAjietUsn", () => {
   });
 });
 
-describe("isValidUsnFormat", () => {
-  test("accepts uppercase USNs with varying digits and letters", () => {
-    expect(isValidUsnFormat("4JK24CS014")).toBe(true);
-    expect(isValidUsnFormat("7AB31XY206")).toBe(true);
-  });
-
-  test("rejects lowercase, mixed-case, and malformed USNs", () => {
-    expect(isValidUsnFormat("4jk24CS014")).toBe(false);
-    expect(isValidUsnFormat("4JK24cs014")).toBe(false);
-    expect(isValidUsnFormat("4JK2CS014")).toBe(false);
-    expect(isValidUsnFormat("4JK24CS01A")).toBe(false);
-    expect(isValidUsnFormat(" 4JK24CS014")).toBe(false);
-  });
-
-  test("exports the exact uppercase pattern for browser validation", () => {
-    expect(USN_FORMAT_REGEX.test("4JK24CS014")).toBe(true);
-    expect(USN_FORMAT_REGEX.test("4jk24CS014")).toBe(false);
+describe("normalizeUsn", () => {
+  test("uppercases and drops every space", () => {
+    expect(normalizeUsn("  4jk24CI123 ")).toBe("4JK24CI123");
+    expect(normalizeUsn("4jk 24 ci\t123")).toBe("4JK24CI123");
   });
 });

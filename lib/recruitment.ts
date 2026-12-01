@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isAjietUsn } from "./usn";
+import { AJIET_USN_MESSAGE, isAjietUsn, normalizeUsn } from "./usn";
 
 // Recruitment form rules — DB-free so the /recruitments client form and the
 // public POST route validate with the exact same schema.
@@ -78,9 +78,9 @@ export const recruitmentApplicationSchema = z
       .max(254),
     usn: z
       .string()
-      .trim()
-      .toUpperCase()
-      .refine(isAjietUsn, "Enter a valid AJIET USN, e.g. 4JK24CS069"),
+      .max(40)
+      .transform(normalizeUsn)
+      .refine((v) => isAjietUsn(v), AJIET_USN_MESSAGE),
     branch: z.enum(BRANCHES, { message: "Select your branch" }),
     year: z.coerce
       .number({ message: "Select your year" })

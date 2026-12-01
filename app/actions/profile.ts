@@ -2,7 +2,7 @@
 
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { lcHandleTaken } from "@/lib/access";
+import { lcHandleTaken, usnTaken } from "@/lib/access";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { fetchLeetCodeProfile } from "@/lib/lc-fetcher";
@@ -45,6 +45,9 @@ export async function updateProfile(formData: FormData) {
     let data: Prisma.UserUpdateInput = parsed.data;
     if (!parsed.faculty) {
       const { lc_username, ...profile } = parsed.data;
+      if (await usnTaken(profile.usn, session.user.id)) {
+        return { error: "That USN is already linked to another member." };
+      }
       // Same check onboarding does: a new handle must resolve to a real
       // LeetCode profile, or the leaderboard would silently score zero.
       lcChanged = lc_username !== existingUser.lcUsername;
