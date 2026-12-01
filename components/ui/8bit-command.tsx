@@ -1,13 +1,8 @@
 "use client";
 
 import { Command as CommandPrimitive } from "cmdk";
-
-import { cn } from "@/lib/utils";
-
-import { Separator } from "@/components/ui/8bit/separator";
 import {
   Command as ShadcnCommand,
-  CommandDialog as ShadcnCommandDialog,
   CommandEmpty as ShadcnCommandEmpty,
   CommandGroup as ShadcnCommandGroup,
   CommandItem as ShadcnCommandItem,
@@ -15,14 +10,7 @@ import {
   CommandSeparator as ShadcnCommandSeparator,
   CommandShortcut as ShadcnCommandShortcut,
 } from "@/components/ui/command";
-import {
-  type Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-
+import { cn } from "@/lib/utils";
 
 function Command({
   className,
@@ -35,7 +23,7 @@ function Command({
         className={cn(
           "bg-popover text-popover-foreground flex h-full !w-full flex-col overflow-hidden rounded-md",
           "retro",
-          className
+          className,
         )}
         {...props}
       />
@@ -56,30 +44,6 @@ function Command({
   );
 }
 
-function CommandDialog({
-  title = "Command Palette",
-  description = "Search for a command to run...",
-  children,
-  ...props
-}: React.ComponentProps<typeof Dialog> & {
-  title?: string;
-  description?: string;
-}) {
-  return (
-    <ShadcnCommandDialog {...props}>
-      <DialogHeader className="sr-only">
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
-      <DialogContent className="overflow-hidden p-0">
-        <Command className="[&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5">
-          {children}
-        </Command>
-      </DialogContent>
-    </ShadcnCommandDialog>
-  );
-}
-
 function CommandInput({
   className,
   ...props
@@ -87,11 +51,11 @@ function CommandInput({
   return (
     <div
       data-slot="command-input-wrapper"
-      className="flex h-10 items-center gap-2 border-b px-3"
+      className="flex h-9 items-center gap-2 border-b px-3"
     >
       <svg
-        width="30"
-        height="30"
+        width="22"
+        height="22"
         viewBox="0 0 256 256"
         fill="currentColor"
         xmlns="http://www.w3.org/2000/svg"
@@ -122,8 +86,8 @@ function CommandInput({
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
-          className
+          "placeholder:text-muted-foreground flex h-8 w-full rounded-md bg-transparent py-1.5 text-base outline-hidden md:text-sm disabled:cursor-not-allowed disabled:opacity-50",
+          className,
         )}
         {...props}
       />
@@ -141,7 +105,7 @@ function CommandList({
       className={cn(
         "max-h-[320px] scroll-py-1 overflow-x-hidden overflow-y-auto",
         "retro",
-        className
+        className,
       )}
       {...props}
     />
@@ -170,7 +134,7 @@ function CommandGroup({
       className={cn(
         "text-foreground [&_[cmdk-group-heading]]:text-muted-foreground overflow-hidden p-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium",
         "retro",
-        className
+        className,
       )}
       {...props}
     />
@@ -187,12 +151,10 @@ function CommandSeparator({
       className={cn(
         "data-[orientation=horizontal]:bg-[length:16px_8px] data-[orientation=horizontal]:bg-[linear-gradient(90deg,var(--foreground)_75%,transparent_75%)] dark:data-[orientation=horizontal]:bg-[linear-gradient(90deg,var(--ring)_75%,transparent_75%)] shrink-0 data-[orientation=horizontal]:h-0.5 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-0.5 data-[orientation=vertical]:bg-[length:2px_16px] data-[orientation=vertical]:bg-[linear-gradient(0deg,var(--foreground)_75%,transparent_75%)] dark:data-[orientation=vertical]:bg-[linear-gradient(0deg,var(--ring)_75%,transparent_75%)]",
         "retro",
-        className
+        className,
       )}
       {...props}
-    >
-      <Separator />
-    </ShadcnCommandSeparator>
+    />
   );
 }
 
@@ -205,7 +167,7 @@ function CommandItem({
       data-slot="command-item"
       className={cn(
         "rounded-none border-dashed border-y-3 border-ring/0 hover:border-foreground dark:hover:border-ring",
-        className
+        className,
       )}
       {...props}
     />
@@ -223,15 +185,13 @@ function CommandShortcut({
 
 export {
   Command,
-  CommandDialog,
-  CommandInput,
-  CommandList,
   CommandEmpty,
   CommandGroup,
+  CommandInput,
   CommandItem,
-  CommandShortcut,
+  CommandList,
   CommandSeparator,
+  CommandShortcut,
 };
-
 
 export default Command;

@@ -1,74 +1,125 @@
-import { db } from "@/lib/db";
+import { notFound, redirect } from "next/navigation";
+import { PixelPageHeader } from "@/components/admin/PixelPageHeader";
 import { auth } from "@/lib/auth";
-import { redirect, notFound } from "next/navigation";
+import { db } from "@/lib/db";
+import { parseFormSchema } from "@/lib/forms";
+import { canAccessAdmin } from "@/lib/roles";
+import { formatTeamCode, parseTeamConfig, teamStatus } from "@/lib/teams";
 import EventRosterClient from "./EventRosterClient";
 
-export const metadata = {
-  title: "EVENT ROSTER // ORBIT ADMIN",
-};
+export const metadata = { title: "EVENT ROSTER // ADMIN" };
+
+// Every row carries the registrant's custom answers, so an uncapped roster on a
+// popular event shipped megabytes into the RSC payload. Same cap as
+// /my-events; the CSV export is the complete list.
+const MAX_ROSTER_ROWS = 300;
+
+const CARD_FIELD_LABEL = /\b(phone|mobile|branch|department)\b/i;
 
 export default async function AdminEventRosterPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  // 1. Enforce high-level security clearance
   const session = await auth();
-  if (session?.user?.role !== "admin") {
-    redirect("/");
-  }
+  if (!canAccessAdmin(session?.user?.role)) redirect("/");
 
-  // 2. Await the params to resolve the dynamic ID
-  const resolvedParams = await params;
-
-  // 3. Fetch the event AND include all registrations with user data
-  const eventRaw = await db.event.findUnique({
-    where: { id: resolvedParams.id },
+  const { id } = await params;
+  const event = await db.event.findUnique({
+    where: { id },
     include: {
       registrations: {
-        include: {
-          user: true, // Pulls Name and USN
-        },
-        orderBy: {
-          registeredAt: "asc", // <--- FIX: Changed from createdAt to registeredAt
+        orderBy: { registeredAt: "asc" },
+        take: MAX_ROSTER_ROWS,
+        include: { team: { select: { name: true } } },
+      },
+      _count: { select: { registrations: true } },
+      // Team events only; at most maxTeams rows.
+      teams: {
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          matchValue: true,
+          leaderId: true,
+          leader: { select: { name: true } },
+          createdAt: true,
+          _count: { select: { members: true } },
         },
       },
     },
   });
+  if (!event) notFound();
 
-  if (!eventRaw) {
-    notFound();
-  }
+  const teamConfig = parseTeamConfig(event.teamConfig);
+  // Registered (step 1) but never created or joined a team (step 2).
+  const withoutTeam = teamConfig
+    ? await db.registration.count({ where: { eventId: id, teamId: null } })
+    : 0;
+  const teams = teamConfig
+    ? {
+        withoutTeam,
+        minSize: teamConfig.minSize,
+        maxSize: teamConfig.maxSize,
+        maxTeams: teamConfig.maxTeams,
+        matchLabel:
+          parseFormSchema(event.formSchema).find(
+            (f) => f.id === teamConfig.matchFieldId,
+          )?.label ?? null,
+        rows: event.teams.map((t) => ({
+          id: t.id,
+          name: t.name,
+          code: formatTeamCode(t.code),
+          matchValue: t.matchValue ?? "—",
+          leaderId: t.leaderId,
+          leaderName: t.leader?.name ?? null,
+          size: t._count.members,
+          status: teamStatus(t._count.members, teamConfig),
+        })),
+      }
+    : null;
 
-  // 4. Serialize and format data for the TacticalTable
-  const formattedRegistrations = eventRaw.registrations.map((reg) => ({
-    id: reg.id,
-    userId: reg.user.id,
-    name: reg.user.name || "UNKNOWN_OPERATIVE",
-    usn: reg.user.usn || "NO_USN_ON_FILE",
-    attended: reg.attended,
-  }));
+  // The few answers a member card shows; everything else is in the CSV.
+  // shortcut: picks fields by label (phone/branch), add a "show on roster
+  // card" flag to the form builder if events need other fields on the card.
+  const cardFields = parseFormSchema(event.formSchema)
+    .filter(
+      (f) =>
+        f.id === teamConfig?.matchFieldId || CARD_FIELD_LABEL.test(f.label),
+    )
+    .map((f) => ({ id: f.id, label: f.label }));
 
-  const eventIdHex = `0x${eventRaw.id.substring(0, 6).toUpperCase()}`;
+  const registrations = event.registrations.map((r) => {
+    const responses = (r.responses ?? {}) as Record<string, unknown>;
+    return {
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      usn: r.usn ?? "—",
+      attended: r.attended,
+      // Only the card's answers: the rest would ride along in the RSC payload
+      // for nothing.
+      responses: Object.fromEntries(
+        cardFields.map((f) => [f.id, responses[f.id]]),
+      ),
+      teamId: r.teamId,
+      team: r.team?.name ?? null,
+    };
+  });
 
   return (
-    <div className="p-8 space-y-12">
-      <header className="border-b border-zinc-900 pb-12">
-        <h1 className="text-7xl md:text-9xl font-black uppercase tracking-tighter italic leading-none text-white">
-          ROSTER
-        </h1>
-        <div className="flex items-center gap-4 mt-4">
-          <span className="text-[10px] text-zinc-600 tracking-[0.4em] uppercase font-bold">
-            EVT_ID: {eventIdHex} — {eventRaw.title}
-          </span>
-          <div className="h-px flex-1 bg-zinc-900" />
-        </div>
-      </header>
-
-      {/* Hand off the flattened data to the Client Component */}
+    <div className="space-y-8 p-6 md:p-8">
+      <PixelPageHeader
+        title="EVENT ROSTER"
+        subtitle={event.title.toUpperCase()}
+      />
       <EventRosterClient
-        eventId={eventRaw.id}
-        registrations={formattedRegistrations}
+        eventId={event.id}
+        registrations={registrations}
+        totalRegistrations={event._count.registrations}
+        cardFields={cardFields}
+        teams={teams}
       />
     </div>
   );

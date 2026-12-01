@@ -12,14 +12,16 @@
   --color-surface: #111111;
   --color-surface-2: #1a1a1a;
   --color-surface-3: #2a2a2a;
-  --color-accent: #22c55e;
+  --color-brand: #8b5cf6;
+  --color-brand-light: #a78bfa;
+  --color-brand-soft: #c4b5fd;
   --color-text: #ededed;
   --color-text-muted: #888888;
   --color-border: #333333;
   --color-white: #ffffff;
 
-  /* Fonts */
-  --font-heading: var(--font-bebas-neue);
+  /* Fonts — see app/layout.tsx. `--font-pixel` (Press Start 2P) is applied via
+     the `.retro` class rather than a Tailwind token. */
   --font-mono: var(--font-ibm-plex-mono);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -62,18 +64,176 @@
 
 /* ── Base Reset ── */
 
+/* The `!important`s in this file are load-bearing, not laziness — Biome's
+   noImportantStyles is suppressed for each one below with the reason.
+   Auto-"fixing" them silently breaks the sharp-corner reset and, worse, the
+   reduced-motion policy. */
+
 * {
+  /* biome-ignore lint/complexity/noImportantStyles: a `*` selector loses to every component's `rounded-*` utility on specificity; !important is what makes the site-wide sharp-corner reset actually win. */
   border-radius: 0 !important;
 }
 
-.force-rounded-full {
-  border-radius: 9999px !important;
+/* Shared easing for hand-rolled transitions across the app. */
+:root {
+  --ease-out-quart: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-back: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+html {
+  scroll-behavior: smooth;
+  /* Native-feeling taps: no grey flash, no font inflation in landscape. */
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Controls answer a tap immediately (no double-tap-zoom wait) and a long
+   press doesn't select their label. Links stay selectable — they sit in prose. */
+button,
+[role="button"] {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+a {
+  touch-action: manipulation;
 }
 
 body {
   background-color: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-mono), ui-monospace, monospace;
+  /* Backstop against any stray full-bleed/overflowing element causing a
+     horizontal scrollbar on mobile. `clip` (not `hidden`) doesn't create a
+     scroll container, so it never breaks position: sticky. */
+  overflow-x: clip;
+}
+
+/* ── Accessibility: honour reduced-motion ──
+   Disables the heavier 8-bit animations (orbit spin, pulses, typing, reveals)
+   and instant-jumps anchored scrolling for users who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  /* The three !importants below are an accessibility guarantee, not a style
+     choice: without them any component-level animation/transition wins on
+     specificity and the reduced-motion preference is silently ignored. */
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: see above — the reduced-motion reset must beat component-level animations on specificity. */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: see above — the reduced-motion reset must beat component-level animations on specificity. */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: see above — the reduced-motion reset must beat component-level transitions on specificity. */
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ── Route transitions: landing ⇄ /recruitments ──
+   React <ViewTransition> + Link transitionTypes ("recruit-in" going to the
+   form, "recruit-out" coming back). The RECRUITING strip morphs into the JOIN
+   DEVNATION card, the page underneath crossfades, and the form rises in. The
+   header is pinned so the eye keeps an anchor. Exits are quicker than enters:
+   the old page should get out of the way, the new one should arrive gently.
+   These pseudo-elements are not matched by the `*` reduced-motion reset above,
+   so they carry their own reduced-motion block below. */
+:root {
+  --vt-exit: 160ms;
+  --vt-enter: 280ms;
+  --vt-morph: 420ms;
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* Clicks during the ~0.4s transition reach the live page, not the overlay. */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(site-header) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(site-header) {
+  display: none;
+}
+::view-transition-new(site-header) {
+  animation: none;
+}
+
+:root:active-view-transition-type(recruit-in, recruit-out)::view-transition-old(
+  root
+) {
+  animation: var(--vt-exit) var(--ease-out-quart) both vt-fade-out;
+}
+:root:active-view-transition-type(recruit-in, recruit-out)::view-transition-new(
+  root
+) {
+  animation: var(--vt-enter) var(--ease-out-quart) both vt-fade-in;
+}
+
+/* Strip ⇄ card: the frame travels and resizes on one strong in-out curve; the
+   old snapshot leaves early and a light blur bridges the two shapes. */
+::view-transition-group(.recruit-morph) {
+  animation-duration: var(--vt-morph);
+  animation-timing-function: var(--ease-in-out-strong);
+  z-index: 50;
+}
+::view-transition-image-pair(.recruit-morph) {
+  animation: var(--vt-morph) var(--ease-in-out-strong) both vt-via-blur;
+}
+::view-transition-old(.recruit-morph) {
+  animation: calc(var(--vt-morph) * 0.45) var(--ease-out-quart) both vt-fade-out;
+}
+::view-transition-new(.recruit-morph) {
+  animation: var(--vt-morph) var(--ease-out-quart) both vt-fade-in;
+}
+
+::view-transition-new(.recruit-rise) {
+  animation: var(--vt-enter) var(--ease-out-quart) 90ms both vt-rise;
+}
+::view-transition-old(.recruit-sink) {
+  animation: var(--vt-exit) var(--ease-out-quart) both vt-fade-out;
+}
+
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vt-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(3px);
+  }
+}
+@keyframes vt-via-blur {
+  35% {
+    filter: blur(3px);
+  }
+}
+
+/* Reduced motion: keep the crossfades (they aid orientation), drop the
+   travel, the rise and the blur. Same specificity as the rules above, so
+   being later is enough. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(.recruit-morph) {
+    animation: none;
+  }
+  ::view-transition-image-pair(.recruit-morph) {
+    animation: none;
+  }
+  ::view-transition-new(.recruit-rise) {
+    animation-name: vt-fade-in;
+  }
 }
 
 /* ── Dot Grid Background Pattern ── */
@@ -83,58 +243,96 @@ body {
   background-size: 24px 24px;
 }
 
-/* ── Stamp Variants ── */
+/* ── HUD cartridge card frame ──────────────────────────────────────────────
+   A clean retro-HUD chrome layered over the 8-bit lens cards. Static
+   textures whose OPACITY follows the engine's --cf-center var
+   (compositor-cheap); the corner-bracket "pop" is animated
+   imperatively with the Web Animations API (see useCardPowerOn) so it survives the global
+   reduced-motion CSS reset. */
 
-.stamp-verified {
-  color: #22c55e;
-  border-color: #22c55e;
+/* Centre-card edge bloom: a purple ring + inner glow that fades up as a card
+   reaches the centre of the flow. */
+.hud-bloom {
+  box-shadow:
+    0 0 30px rgba(139, 92, 246, 0.3),
+    inset 0 0 18px rgba(139, 92, 246, 0.1);
+  border: 1px solid rgba(139, 92, 246, 0.4);
 }
 
-.stamp-confidential {
-  color: #f97316;
-  border-color: #f97316;
+/* Faint CRT scanlines, strongest on the centre card. Plain dark overlay (no
+   blend mode) so it doesn't force an extra compositing pass per card. */
+.hud-scanlines {
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0px,
+    transparent 2px,
+    rgba(0, 0, 0, 0.22) 3px,
+    transparent 4px
+  );
 }
 
-.stamp-urgent {
-  color: #ef4444;
-  border-color: #ef4444;
+/* Four L-shaped corner brackets that frame the card like a targeting reticle.
+   useCardPowerOn pops their scale when a card becomes centred. */
+.hud-bracket {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-color: #8b5cf6;
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.5);
+}
+.hud-bracket--tl {
+  top: 7px;
+  left: 7px;
+  border-top: 3px solid;
+  border-left: 3px solid;
+}
+.hud-bracket--tr {
+  top: 7px;
+  right: 7px;
+  border-top: 3px solid;
+  border-right: 3px solid;
+}
+.hud-bracket--bl {
+  bottom: 7px;
+  left: 7px;
+  border-bottom: 3px solid;
+  border-left: 3px solid;
+}
+.hud-bracket--br {
+  bottom: 7px;
+  right: 7px;
+  border-bottom: 3px solid;
+  border-right: 3px solid;
 }
 
-.stamp-restricted {
-  color: #eab308;
-  border-color: #eab308;
+/* Lens "scroll to continue" chevron: a soft two-step bob (pixel feel, never
+   vanishes like a blink would). Flattened by the reduced-motion reset. */
+@keyframes hint-bob {
+  0%,
+  49% {
+    transform: translateY(-1px);
+  }
+  50%,
+  100% {
+    transform: translateY(2px);
+  }
 }
 
-.stamp-archived {
-  color: #888888;
-  border-color: #888888;
+.hint-bob {
+  display: inline-block;
+  animation: hint-bob 1.2s linear infinite;
 }
 
-/* ── Badge Variants ── */
-
-.badge-stable {
-  background-color: #22c55e;
-  color: #0a0a0a;
-}
-
-.badge-experimental {
-  background-color: #f97316;
-  color: #0a0a0a;
-}
-
-.badge-archived {
-  background-color: #888888;
-  color: #0a0a0a;
-}
-
-.badge-restricted {
-  background-color: #eab308;
-  color: #0a0a0a;
-}
-
-.badge-urgent {
-  background-color: #ef4444;
-  color: #ffffff;
+/* Recruiting strip's live dot: on, then dim, in hard steps. */
+@keyframes recruit-blink {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  61%,
+  100% {
+    opacity: 0.25;
+  }
 }
 
 /* ── Scrollbar Styling ── */
@@ -158,95 +356,91 @@ body {
 /* ── Selection ── */
 
 ::selection {
-  background-color: #22c55e;
+  background-color: #8b5cf6;
   color: #0a0a0a;
 }
 
 /* ── Terminal Cursor Blink ── */
 
 @keyframes blink {
-  0%, 50% { opacity: 1; }
-  51%, 100% { opacity: 0; }
+  0%,
+  50% {
+    opacity: 1;
+  }
+  51%,
+  100% {
+    opacity: 0;
+  }
 }
 
 .cursor-blink {
   animation: blink 1s step-end infinite;
 }
 
-/* ── Orbit Section: Rounded Corner Override ── */
-/* Scoped override — only elements inside .orbit-rounded bypass the global reset */
-
-.orbit-rounded,
-.orbit-rounded *,
-.orbit-rounded *::before,
-.orbit-rounded *::after {
-  border-radius: revert !important;
-}
-
-/* ── Orbit Spin Keyframes ── */
-
-@keyframes orbit-spin {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-
-@keyframes orbit-spin-reverse {
-  from { transform: rotate(360deg); }
-  to   { transform: rotate(0deg); }
-}
-
-@keyframes glow-pulse {
-  0%, 100% { opacity: 0.4; filter: blur(20px); }
-  50%      { opacity: 0.7; filter: blur(30px); }
-}
-
-/* ── Grain Texture Overlay ── */
-
-.grain-overlay::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  opacity: 0.03;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-repeat: repeat;
-  background-size: 128px 128px;
-}
-
 /* ── About Section — card hover glow ── */
 
 .about-card {
-  transition: box-shadow 0.4s ease, border-color 0.4s ease;
+  position: relative;
+  /* Only the cheap border-color animates here; the rest glow is static. The
+     brighter hover glow lives on ::after and cross-fades via opacity
+     (compositor) instead of animating box-shadow blur (paint-bound). */
+  transition: border-color 0.2s ease;
+  /* Faint purple terminal glow at rest, tying the card to the orbit accent. */
+  box-shadow:
+    0 0 24px rgba(139, 92, 246, 0.05),
+    inset 0 0 30px rgba(139, 92, 246, 0.02);
 }
-.about-card:hover {
-  border-color: rgba(255, 255, 255, 0.3);
-  box-shadow: 0 0 20px rgba(255, 255, 255, 0.06), inset 0 0 20px rgba(255, 255, 255, 0.02);
+/* Sits behind the card content (z-index: -1) so its outset glow reads around the
+   edges without veiling the text. */
+.about-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  box-shadow: 0 0 28px rgba(139, 92, 246, 0.12);
+}
+/* Gated: a tap on a touch screen would otherwise leave the glow stuck on. */
+@media (hover: hover) and (pointer: fine) {
+  .about-card:hover {
+    border-color: rgba(139, 92, 246, 0.35);
+  }
+  .about-card:hover::after {
+    opacity: 1;
+  }
 }
 
-/* ── OrbitIntro — CSS persistence after animation completes ── */
-/* When the intro finishes, the "intro-done" class is added to the section.
-   These rules force animated elements to their final state via CSS specificity,
-   so even if React re-renders and resets inline styles, they stay visible. */
-
-.intro-done .orbit-letter-O,
-.intro-done .orbit-letter {
-  opacity: 1 !important;
-  transform: translateX(0) !important;
-  filter: blur(0px) !important;
+/* CRT-style scanlines + soft phosphor glow over the terminal transcript. The
+   overlay is non-interactive and sits above the text via a relative wrapper. */
+.terminal-screen {
+  position: relative;
+}
+.terminal-screen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.025) 0px,
+    rgba(255, 255, 255, 0.025) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.6;
 }
 
-.intro-done .orbital-ring-path {
-  opacity: 1 !important;
+/* Hide the scrollbar while keeping programmatic scroll (terminal follows cursor). */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
-.intro-done .orbit-join-cta {
-  opacity: 1 !important;
-  transform: translateY(0) !important;
-}
-
-.intro-done .orbit-tagline {
-  opacity: 0.25 !important;
-}
 :root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -318,6 +512,7 @@ body {
 
 /* v2: undo the global border-radius reset so 8-bit components render correctly */
 [data-v2] * {
+  /* biome-ignore lint/complexity/noImportantStyles: must beat the `*` reset above, which is itself !important. */
   border-radius: revert !important;
 }
 
@@ -332,7 +527,39 @@ body {
 
 [data-v2] .pixelated {
   image-rendering: pixelated;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: intentional cross-browser fallback — crisp-edges covers engines without `pixelated` */
   image-rendering: crisp-edges;
+}
+
+/* ── Navbar tab selection: pixel-block purple fill ──
+   The active tab's purple fill is a grid of cells (see PixelTabFill) that pop in
+   in a scattered order — an 8-bit "draw-in", like the loading logo — rather than
+   sliding. Sits behind the label (label lifted with z-10). */
+.pixel-tab-cell {
+  background-color: #8b5cf6;
+  opacity: 0;
+  transition: opacity 90ms steps(2, end);
+}
+[data-state="active"] .pixel-tab-cell {
+  opacity: 1;
+}
+
+/* Pointer cursor on everything clickable across the WHOLE app (buttons, links,
+   selects, checkboxes, role="button" cards, sliders, labels, etc.). Applied
+   globally — not just [data-v2] — so the admin panel and auth flows get it too.
+   Disabled controls keep the default cursor. */
+button:not(:disabled),
+a,
+select:not(:disabled),
+summary,
+label[for],
+[role="button"],
+[role="slider"],
+[role="checkbox"],
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+[tabindex]:not([tabindex="-1"]) {
+  cursor: pointer;
 }
 
 /*
@@ -342,23 +569,28 @@ body {
   Higher specificity (two attribute selectors) + !important beats `[data-v2] *`.
 */
 [data-v2] [data-slot="avatar"] {
+  /* biome-ignore lint/complexity/noImportantStyles: avatars must stay round despite the !important sharp-corner reset above. */
   border-radius: 9999px !important;
 }
 
 /*
-  Several 8bit components (input, select, drawer) use border-y-6 / border-x-6 /
-  border-y-3 — not real Tailwind v4 utilities, so the pixel frame breaks.
-  Define them globally (portaled content escapes [data-v2]); 8bit-only classes.
+  The 8bit command/select components use `border-y-3` — not a real Tailwind v4
+  utility, so without this the pixel frame breaks. Defined globally because
+  portaled content escapes [data-v2].
 */
-.border-y-6 {
-  border-top-width: 6px;
-  border-bottom-width: 6px;
-}
-.border-x-6 {
-  border-left-width: 6px;
-  border-right-width: 6px;
-}
 .border-y-3 {
   border-top-width: 3px;
   border-bottom-width: 3px;
+}
+
+/* Strip the native number-input spinner buttons — they render as a non-pixel
+   widget that pokes out of the 8-bit input frame. Numbers are still typable. */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
 }

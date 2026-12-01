@@ -1,5 +1,9 @@
-import { TacticalLoading } from "@/components/ui/TacticalLoading";
-
 export default function Loading() {
-  return <TacticalLoading message="SYNCING_DATABASE_STATE" />;
+  return (
+    <div className="flex min-h-svh items-center justify-center">
+      <span className="retro animate-pulse text-sm text-brand-light">
+        LOADING…
+      </span>
+    </div>
+  );
 }

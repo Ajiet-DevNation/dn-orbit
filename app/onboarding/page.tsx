@@ -1,33 +1,56 @@
 "use client";
 
-import { useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { submitOnboarding } from "@/app/actions/onboarding";
 import { useSession } from "next-auth/react";
+import { useState } from "react";
+import { submitOnboarding } from "@/app/actions/onboarding";
+import { LeetCodeConnect } from "@/components/home/LeetCodeConnect";
+import { Button } from "@/components/ui/8bit-button";
 import {
-  isValidUsn,
-  USN_FORMAT_MESSAGE,
-  USN_HTML_PATTERN,
-} from "@/lib/usn";
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/8bit-card";
+import { FIELD_ERROR, Input } from "@/components/ui/8bit-input";
+import { Label } from "@/components/ui/8bit-label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/8bit-select";
+import { toast } from "@/components/ui/8bit-toast";
+import { PixelStarfield } from "@/components/ui/PixelStarfield";
+import { BRANCHES, isValidYear, yearsFor } from "@/lib/recruitment";
+import { cn } from "@/lib/utils";
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
+const USN_REGEX = /^[0-9][A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{3}$/i;
 const LC_REGEX = /^[a-zA-Z0-9_-]+$/;
 
-function validate(fields: {
-  name: string;
-  usn: string;
-  branch: string;
-  year: string;
-  lcUsername: string;
-}): Record<string, string> {
+// faculty only fill name + department; the server applies the same split
+function validate(
+  fields: {
+    name: string;
+    usn: string;
+    branch: string;
+    year: string;
+    lcUsername: string;
+  },
+  isFaculty: boolean,
+): Record<string, string> {
   const e: Record<string, string> = {};
   if (!fields.name.trim()) e.name = "REQUIRED";
-  if (!fields.usn) e.usn = "REQUIRED";
-  else if (!isValidUsn(fields.usn)) e.usn = USN_FORMAT_MESSAGE;
   if (!fields.branch) e.branch = "REQUIRED";
+  if (isFaculty) return e;
+  if (!USN_REGEX.test(fields.usn)) e.usn = "FORMAT: 4AL22CS001";
   if (!fields.year) e.year = "REQUIRED";
-  if (fields.lcUsername && !LC_REGEX.test(fields.lcUsername))
+  if (!fields.lcUsername.trim()) e.lcUsername = "REQUIRED";
+  else if (!LC_REGEX.test(fields.lcUsername))
     e.lcUsername = "ALPHANUMERIC + UNDERSCORE + HYPHEN ONLY";
   return e;
 }
@@ -36,32 +59,45 @@ function validate(fields: {
 
 function SuccessOverlay() {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black">
-      <div className="text-center space-y-4 font-mono">
-        <div className="w-1.5 h-1.5 bg-emerald-500 animate-pulse mx-auto" />
-        <h2 className="text-7xl font-black uppercase tracking-tighter italic leading-none text-white">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background retro dark">
+      {/* Scanlines */}
+      <div
+        className="pointer-events-none absolute inset-0 z-0 opacity-[0.03]"
+        style={{
+          backgroundImage:
+            "repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.3) 2px, rgba(0,0,0,0.3) 4px)",
+          backgroundSize: "100% 4px",
+        }}
+      />
+      <div className="relative z-10 text-center space-y-6">
+        <div
+          className="w-3 h-3 bg-brand mx-auto"
+          style={{
+            animation: "pixel-pulse 1.5s step-end infinite",
+            boxShadow: "0 0 12px rgba(16,185,129,0.8)",
+          }}
+        />
+        <h2 className="text-3xl md:text-5xl uppercase text-white drop-shadow-[0_4px_0_rgba(255,255,255,0.2)] leading-relaxed">
           PROFILE
           <br />
-          COMMITTED.
+          COMMITTED
         </h2>
-        <p className="text-[10px] text-zinc-500 tracking-widest uppercase font-black">
-          UPLINK_SUCCESS — REDIRECTING
+        <p
+          className="text-xs text-brand-light tracking-widest uppercase opacity-80"
+          style={{ animation: "pixel-pulse 1.5s step-end infinite" }}
+        >
+          &gt; UPLINK_SUCCESS · REDIRECTING
         </p>
       </div>
+      <style>{`
+        @keyframes pixel-pulse {
+          0%, 49% { opacity: 1; }
+          50%, 100% { opacity: 0; }
+        }
+      `}</style>
     </div>
   );
 }
-
-// ── Shared style constants ───────────────────────────────────────────────────
-
-const inputClass =
-  "w-full bg-black border border-zinc-800 px-4 py-3 text-xs font-mono text-white placeholder:text-zinc-700 placeholder:uppercase focus:outline-none focus:border-white transition-colors";
-const inputErrorClass =
-  "w-full bg-black border border-red-900 px-4 py-3 text-xs font-mono text-white placeholder:text-zinc-700 placeholder:uppercase focus:outline-none focus:border-red-500 transition-colors";
-const labelClass =
-  "text-[9px] font-black tracking-widest uppercase text-zinc-500 block mb-2";
-const errorClass =
-  "text-[10px] text-red-500 font-black tracking-wider uppercase mt-1";
 
 // ── Main Page ────────────────────────────────────────────────────────────────
 
@@ -78,11 +114,19 @@ export default function OnboardingPage() {
   const [branch, setBranch] = useState("");
   const [year, setYear] = useState("");
   const [lcUsername, setLcUsername] = useState("");
+  const [bio, setBio] = useState("");
 
   const githubUsername = session?.user?.name ?? "";
+  const isFaculty = session?.user?.role === "faculty";
+
+  // switching to a 2-year course drops a year it doesn't have
+  const pickBranch = (b: string) => {
+    setBranch(b);
+    if (year && !isValidYear(b, Number(year))) setYear("");
+  };
 
   async function handleSubmit(formData: FormData) {
-    const errors = validate({ name, usn, branch, year, lcUsername });
+    const errors = validate({ name, usn, branch, year, lcUsername }, isFaculty);
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       return;
@@ -93,7 +137,11 @@ export default function OnboardingPage() {
     const result = await submitOnboarding(formData);
 
     if (result.error) {
-      setServerError(result.error);
+      if (result.error.includes("LeetCode")) {
+        toast.error("INVALID LEETCODE USERNAME");
+      } else {
+        setServerError(result.error);
+      }
     } else if (result.success && result.user) {
       // Update the local session so middleware sees the new data
       await update({
@@ -103,221 +151,197 @@ export default function OnboardingPage() {
         name: result.user.name,
       });
       setShowSuccess(true);
-      setTimeout(() => router.push("/dashboard"), 2000);
+      setTimeout(() => router.push("/"), 2000);
     }
   }
 
   if (showSuccess) return <SuccessOverlay />;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-black px-4 py-12">
-      <div className="w-full max-w-sm">
-        <div className="bg-black relative font-mono border border-zinc-800">
-
-          {/* Card header */}
-          <div className="flex items-center justify-between px-4 py-2 border-b border-zinc-800 bg-zinc-950/50">
-            <span className="text-[9px] text-zinc-500 tracking-widest uppercase">
-              ARCHIVE_ID: 0xONBOARD
-            </span>
-            <div className="flex gap-1">
-              <div className="w-1.5 h-1.5 bg-emerald-500 animate-pulse" />
-              <div className="w-1.5 h-1.5 bg-zinc-800" />
-              <div className="w-1.5 h-1.5 bg-zinc-800" />
-            </div>
-          </div>
-
-          <div className="p-8 space-y-8">
-
-            {/* Logo + Title */}
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <div className="border border-white px-2 py-1">
-                  <span className="font-black text-xs tracking-widest text-white">DN</span>
-                </div>
-                <div>
-                  <div className="font-black text-xs tracking-widest uppercase text-white">ORBIT</div>
-                  <div className="font-black text-[8px] tracking-widest uppercase text-zinc-600">MEMBER_SECTOR_V1</div>
-                </div>
+    <div className="dark flex w-full min-h-svh items-center justify-center bg-black p-6 md:p-12 retro relative">
+      <PixelStarfield className="z-0" />
+      <div className="w-full max-w-lg relative z-10">
+        <Card>
+          <CardHeader className="p-6 pb-2 flex flex-col items-center text-center space-y-0">
+            <div className="flex items-center justify-center gap-2">
+              <Image
+                src="/assets/DNLogoTransparent.png"
+                alt="DN Logo"
+                width={84}
+                height={84}
+                priority
+                className="w-[84px] h-[84px] pixelated drop-shadow-md"
+              />
+              <div className="font-black text-[32px] tracking-widest uppercase mt-1">
+                ORBIT
               </div>
-
-              <h1 className="text-4xl font-black uppercase tracking-tighter italic leading-none text-white">
-                COMPLETE
-                <br />
-                YOUR PROFILE
-              </h1>
-              <p className="text-[10px] text-zinc-500 tracking-widest uppercase font-black">
-                ORBIT_MEMBER_REGISTRATION_V1
-              </p>
             </div>
-
-            {/* Server error */}
+            <CardTitle className="text-2xl leading-tight uppercase">
+              CREATE YOUR PROFILE
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-8 pt-0">
             {serverError && (
-              <div className="border border-red-900 px-4 py-3">
-                <p className="text-[10px] text-red-500 font-black tracking-wider uppercase">
-                  ▲ {serverError}
-                </p>
+              <div className="border-y-[3px] border-destructive mb-8 px-4 py-3 bg-destructive/10">
+                <p className={cn(FIELD_ERROR, "text-center")}>{serverError}</p>
               </div>
             )}
 
-            <form action={handleSubmit} className="space-y-8">
+            <form action={handleSubmit} className="space-y-6">
               {/* Hidden fields — always submitted */}
               <input type="hidden" name="name" value={name} />
               <input type="hidden" name="usn" value={usn} />
               <input type="hidden" name="branch" value={branch} />
               <input type="hidden" name="year" value={year} />
               <input type="hidden" name="lc_username" value={lcUsername} />
+              <input type="hidden" name="bio" value={bio} />
 
-              {/* 01_IDENTIFICATION */}
-              <div className="space-y-4">
-                <h3 className="text-[10px] font-black tracking-widest uppercase text-zinc-500 border-b border-zinc-900 pb-2">
-                  01_IDENTIFICATION
-                </h3>
-
-                <div>
-                  <label htmlFor="name" className={labelClass}>FULL_NAME</label>
-                  <input
+              <div className="space-y-5">
+                <div className="grid gap-3">
+                  <Label htmlFor="name">FULL NAME</Label>
+                  <Input
                     id="name"
-                    className={fieldErrors.name ? inputErrorClass : inputClass}
                     placeholder="YOUR NAME"
                     value={name}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                       setName(e.target.value)
                     }
+                    aria-invalid={!!fieldErrors.name}
                   />
-                  {fieldErrors.name && <p className={errorClass}>{fieldErrors.name}</p>}
-                </div>
-
-                <div>
-                  <label htmlFor="usn" className={labelClass}>USN</label>
-                  <input
-                    id="usn"
-                    className={fieldErrors.usn ? inputErrorClass : inputClass}
-                    placeholder="4JK24CS014"
-                    pattern={USN_HTML_PATTERN}
-                    title={USN_FORMAT_MESSAGE}
-                    maxLength={10}
-                    aria-invalid={Boolean(fieldErrors.usn)}
-                    aria-describedby={fieldErrors.usn ? "usn-error" : undefined}
-                    value={usn}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      const value = e.target.value;
-                      setUsn(value);
-                      setFieldErrors((previous) => ({
-                        ...previous,
-                        usn:
-                          value && !isValidUsn(value)
-                            ? USN_FORMAT_MESSAGE
-                            : "",
-                      }));
-                    }}
-                  />
-                  {fieldErrors.usn && (
-                    <p id="usn-error" className={errorClass} role="alert">
-                      {fieldErrors.usn}
-                    </p>
+                  {fieldErrors.name && (
+                    <p className={FIELD_ERROR}>{fieldErrors.name}</p>
                   )}
                 </div>
-              </div>
 
-              {/* 02_PROFILE_DATA */}
-              <div className="space-y-4">
-                <h3 className="text-[10px] font-black tracking-widest uppercase text-zinc-500 border-b border-zinc-900 pb-2">
-                  02_PROFILE_DATA
-                </h3>
-
-                <div>
-                  <label htmlFor="branch" className={labelClass}>BRANCH</label>
-                  <select
-                    id="branch"
-                    className={`${fieldErrors.branch ? inputErrorClass : inputClass} appearance-none cursor-pointer`}
-                    value={branch}
-                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                      setBranch(e.target.value)
-                    }
-                  >
-                    <option value="">SELECT</option>
-                    <option value="CSE">CSE</option>
-                    <option value="ISE">ISE</option>
-                    <option value="ECE">ECE</option>
-                    <option value="MECH">MECH</option>
-                    <option value="CIVIL">CIVIL</option>
-                    <option value="AIDS">AIDS</option>
-                    <option value="AIML">AIML</option>
-                    <option value="CSD">CSD</option>
-                  </select>
-                  {fieldErrors.branch && <p className={errorClass}>{fieldErrors.branch}</p>}
-                </div>
-
-                <div>
-                  <label className={labelClass}>YEAR</label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {["1", "2", "3", "4"].map((y) => (
-                      <button
-                        key={y}
-                        type="button"
-                        onClick={() => setYear(y)}
-                        className={`py-3 text-xs font-black uppercase tracking-widest border transition-colors ${
-                          year === y
-                            ? "bg-white text-black border-white"
-                            : "bg-black text-zinc-500 border-zinc-800 hover:border-zinc-600 hover:text-white"
-                        }`}
-                      >
-                        {y}
-                      </button>
-                    ))}
+                {!isFaculty && (
+                  <div className="grid gap-3">
+                    <Label htmlFor="usn">USN</Label>
+                    <Input
+                      id="usn"
+                      placeholder="4AL22CS001"
+                      value={usn}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                        setUsn(e.target.value.toUpperCase())
+                      }
+                      className="[&_input]:uppercase"
+                      aria-invalid={!!fieldErrors.usn}
+                    />
+                    {fieldErrors.usn && (
+                      <p className={FIELD_ERROR}>{fieldErrors.usn}</p>
+                    )}
                   </div>
-                  {fieldErrors.year && <p className={errorClass}>{fieldErrors.year}</p>}
-                </div>
+                )}
 
-                <div>
-                  <label htmlFor="lc_username" className={labelClass}>
-                    LEETCODE_USERNAME{" "}
-                    <span className="text-zinc-700">(OPTIONAL)</span>
-                  </label>
-                  <input
-                    id="lc_username"
-                    className={fieldErrors.lcUsername ? inputErrorClass : inputClass}
-                    placeholder="YOUR_LC_HANDLE"
-                    value={lcUsername}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                      setLcUsername(e.target.value)
-                    }
-                  />
-                  {fieldErrors.lcUsername && (
-                    <p className={errorClass}>{fieldErrors.lcUsername}</p>
+                <div className="grid gap-3">
+                  <Label htmlFor="branch">
+                    {isFaculty ? "DEPARTMENT" : "BRANCH"}
+                  </Label>
+                  <Select value={branch} onValueChange={pickBranch}>
+                    <SelectTrigger
+                      id="branch"
+                      aria-invalid={!!fieldErrors.branch}
+                    >
+                      <SelectValue placeholder="SELECT" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {BRANCHES.map((b) => (
+                        <SelectItem key={b} value={b}>
+                          {b}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldErrors.branch && (
+                    <p className={FIELD_ERROR}>{fieldErrors.branch}</p>
                   )}
                 </div>
 
-                <div>
-                  <label htmlFor="github" className={labelClass}>
-                    GITHUB_USERNAME{" "}
-                    <span className="text-zinc-700">(AUTO-FILLED)</span>
-                  </label>
-                  <input
-                    id="github"
-                    className={`${inputClass} opacity-50 cursor-not-allowed`}
-                    value={githubUsername}
-                    readOnly
-                    disabled
+                {!isFaculty && (
+                  <div className="grid gap-3">
+                    <Label id="year-label">YEAR</Label>
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="year-label"
+                      className="grid grid-cols-4 gap-3"
+                    >
+                      {yearsFor(branch)
+                        .map(String)
+                        .map((y) => (
+                          <label
+                            key={y}
+                            className="retro flex h-11 cursor-pointer items-center justify-center border-2 border-white/15 bg-[#0d0d0d] text-xs text-white/70 transition-colors duration-150 hover:border-brand/40 hover:text-white has-[:checked]:border-brand has-[:checked]:bg-brand has-[:checked]:text-[#0a0a0a] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-light"
+                          >
+                            <input
+                              type="radio"
+                              name="year-choice"
+                              value={y}
+                              checked={year === y}
+                              onChange={() => setYear(y)}
+                              className="sr-only"
+                            />
+                            {y}
+                          </label>
+                        ))}
+                    </div>
+                    {fieldErrors.year && (
+                      <p className={FIELD_ERROR}>{fieldErrors.year}</p>
+                    )}
+                  </div>
+                )}
+
+                {!isFaculty && (
+                  <div className="grid gap-3">
+                    <Label htmlFor="lc_username">LEETCODE USERNAME</Label>
+                    {/* CONNECT verifies the handle against the live profile so a
+                      typo or wrong name can't be committed. */}
+                    <LeetCodeConnect
+                      id="lc_username"
+                      value={lcUsername}
+                      onChange={setLcUsername}
+                      placeholder="YOUR_LC_HANDLE"
+                      invalid={!!fieldErrors.lcUsername}
+                    />
+                    {fieldErrors.lcUsername && (
+                      <p className={FIELD_ERROR}>{fieldErrors.lcUsername}</p>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid gap-3">
+                  <Label htmlFor="bio">
+                    BIO{" "}
+                    <span className="text-muted-foreground">(OPTIONAL)</span>
+                  </Label>
+                  <Input
+                    id="bio"
+                    placeholder="160 CHARS MAX"
+                    value={bio}
+                    maxLength={160}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setBio(e.target.value)
+                    }
                   />
+                </div>
+
+                <div className="grid gap-3">
+                  <Label htmlFor="github">
+                    GITHUB USERNAME{" "}
+                    <span className="text-muted-foreground">(AUTO-FILLED)</span>
+                  </Label>
+                  <Input id="github" value={githubUsername} readOnly disabled />
                 </div>
               </div>
 
-              {/* Submit */}
-              <button
+              <Button
                 type="submit"
-                className="w-full inline-flex items-center justify-center bg-white text-black px-6 py-3 font-mono font-black text-xs uppercase tracking-widest border border-white hover:bg-black hover:text-white transition-colors duration-200"
+                className="w-full mt-6 text-[10px] py-4 h-auto shadow-[0_0_15px_rgba(255,255,255,0.2)]"
               >
                 &gt; COMMIT_PROFILE
-              </button>
+              </Button>
             </form>
-          </div>
-
-          {/* Corner brackets */}
-          <div className="absolute top-0 left-0 w-2 h-2 border-t border-l border-white/40" />
-          <div className="absolute bottom-0 right-0 w-2 h-2 border-b border-r border-white/40" />
-        </div>
+          </CardContent>
+        </Card>
       </div>
-    </main>
+    </div>
   );
 }

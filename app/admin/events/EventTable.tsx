@@ -1,28 +1,34 @@
 "use client";
 
-import React, { useTransition } from "react";
-import { TacticalTable } from "@/components/ui/TacticalTable";
-import { TacticalButton } from "@/components/ui/TacticalButton";
 import { useRouter } from "next/navigation";
+import { useTransition } from "react";
+import {
+  type PixelColumn,
+  PixelDataTable,
+} from "@/components/admin/PixelDataTable";
+import { toast } from "@/components/ui/8bit-toast";
+import { useConfirm } from "@/components/ui/PixelConfirm";
+import { formatEventDateLong } from "@/lib/event-format";
+import { AUDIENCE_BADGE_LABELS, type EventAudience } from "@/lib/forms";
+import { errorMessage } from "@/lib/utils";
 
-interface Event {
+interface EventRow {
   id: string;
   title: string;
   eventType: string | null;
   eventDate: Date;
   location: string | null;
   isPublished: boolean;
+  audience: string;
+  reviewStatus: "pending" | "approved" | "rejected";
 }
 
-interface EventTableProps {
-  initialEvents: Event[];
-}
-
-export function EventTable({ initialEvents }: EventTableProps) {
-  const [isPending, startTransition] = useTransition();
+export function EventTable({ initialEvents }: { initialEvents: EventRow[] }) {
   const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const { confirm, dialog } = useConfirm();
 
-  const handleTogglePublish = async (id: string, current: boolean) => {
+  const togglePublish = (id: string, current: boolean) => {
     startTransition(async () => {
       try {
         const res = await fetch(`/api/events/${id}`, {
@@ -30,115 +36,155 @@ export function EventTable({ initialEvents }: EventTableProps) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ isPublished: !current }),
         });
-        if (!res.ok) throw new Error(await res.text());
+        if (!res.ok) throw new Error(await errorMessage(res));
+        toast.success(current ? "Event unpublished" : "Event published");
         router.refresh();
       } catch (err) {
-        alert(
-          "PUBLISH_FAILURE: " +
-            (err instanceof Error ? err.message : "UNKNOWN"),
+        toast.error(
+          `Publish failed: ${err instanceof Error ? err.message : "unknown"}`,
         );
       }
     });
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("CONFIRM_DELETION: THIS ACTION IS IRREVERSIBLE. CONTINUE?"))
-      return;
-
+  const remove = async (id: string) => {
+    const ok = await confirm({
+      title: "DELETE EVENT",
+      message: "Delete this event? This is irreversible.",
+      confirmLabel: "DELETE",
+    });
+    if (!ok) return;
     startTransition(async () => {
       try {
-        const res = await fetch(`/api/events/${id}`, {
-          method: "DELETE",
-        });
-        if (!res.ok) throw new Error(await res.text());
+        const res = await fetch(`/api/events/${id}`, { method: "DELETE" });
+        if (!res.ok) throw new Error(await errorMessage(res));
+        toast.success("Event deleted");
         router.refresh();
       } catch (err) {
-        alert(
-          "DELETION_FAILURE: " +
-            (err instanceof Error ? err.message : "UNKNOWN"),
+        toast.error(
+          `Delete failed: ${err instanceof Error ? err.message : "unknown"}`,
         );
       }
     });
   };
 
-  const columns = [
+  const btn =
+    "retro border-2 px-3 py-1 text-[8px] transition-colors disabled:opacity-50";
+
+  const columns: PixelColumn<EventRow>[] = [
     {
       key: "title",
-      header: "IDENTIFIER",
-      render: (e: Event) => (
-        <div className="flex flex-col">
-          <span className="text-white font-black">{e.title}</span>
-          <span className="text-[9px] text-zinc-600 tracking-tighter uppercase">
-            {e.eventType || "GENERAL_ASSEMBLY"}
+      header: "EVENT",
+      render: (e) => (
+        <div className="flex max-w-[18rem] flex-col sm:max-w-[26rem]">
+          <span className="truncate text-white">{e.title}</span>
+          <span className="retro truncate text-[8px] text-zinc-500">
+            {e.eventType ?? "—"}
           </span>
         </div>
       ),
     },
     {
-      key: "eventDate",
+      key: "date",
       header: "DATE",
-      render: (e: Event) => new Date(e.eventDate).toLocaleDateString(),
+      render: (e) => (
+        <span className="text-white/70">
+          {formatEventDateLong(new Date(e.eventDate))}
+        </span>
+      ),
+    },
+    {
+      key: "audience",
+      header: "AUDIENCE",
+      render: (e) => (
+        <span className="retro text-[8px] text-brand-light">
+          {AUDIENCE_BADGE_LABELS[e.audience as EventAudience] ??
+            e.audience.toUpperCase()}
+        </span>
+      ),
     },
     {
       key: "location",
       header: "LOCATION",
-      render: (e: Event) => e.location || "VIRTUAL",
+      render: (e) => <span className="text-white/70">{e.location || "—"}</span>,
+    },
+    {
+      key: "review",
+      header: "REVIEW",
+      render: (e) => (
+        <span
+          className={`retro inline-block border-2 px-2 py-1 text-[8px] uppercase ${
+            e.reviewStatus === "approved"
+              ? "border-brand/30 text-brand-light"
+              : e.reviewStatus === "rejected"
+                ? "border-red-900 bg-red-900/20 text-red-500"
+                : "border-amber-500/40 text-amber-400"
+          }`}
+        >
+          {e.reviewStatus}
+        </span>
+      ),
     },
     {
       key: "status",
-      header: "STATUS",
-      render: (e: Event) => (
-        <div
-          className={`px-2 py-0.5 inline-block text-[9px] font-black border ${
-            e.isPublished
-              ? "bg-white text-black border-white"
-              : "bg-transparent text-zinc-500 border-zinc-800 italic"
-          }`}
+      header: "PUBLISH",
+      render: (e) => (
+        <span
+          className={`retro inline-block border-2 px-2 py-1 text-[8px] ${e.isPublished ? "border-brand text-brand-light" : "border-white/15 text-zinc-500"}`}
         >
           {e.isPublished ? "PUBLISHED" : "DRAFT"}
-        </div>
+        </span>
       ),
     },
     {
       key: "actions",
       header: "ACTIONS",
-      render: (e: Event) => (
-        <div className="flex justify-end gap-2 text-right">
-          {/* NEW: Button routing to the roster page */}
-          <TacticalButton
-            variant="ghost"
-            size="sm"
-            prefix=""
+      align: "right",
+      render: (e) => (
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
             onClick={() => router.push(`/admin/events/${e.id}`)}
+            className={`${btn} border-white/15 text-white/70 hover:border-brand hover:text-brand-light`}
           >
-            MANAGE_ROSTER
-          </TacticalButton>
-
-          <TacticalButton
-            variant="outline"
-            size="sm"
-            prefix=""
-            disabled={isPending}
-            onClick={() => handleTogglePublish(e.id, e.isPublished)}
+            ROSTER
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push(`/admin/events/${e.id}/edit`)}
+            className={`${btn} border-white/15 text-white/70 hover:border-brand hover:text-brand-light`}
           >
-            {e.isPublished ? "UNPUBLISH" : "DEPLOY"}
-          </TacticalButton>
-
-          <TacticalButton
-            variant="danger"
-            size="sm"
-            prefix=""
+            EDIT
+          </button>
+          <button
+            type="button"
             disabled={isPending}
-            onClick={() => handleDelete(e.id)}
+            onClick={() => togglePublish(e.id, e.isPublished)}
+            className={`${btn} border-white/15 text-white/70 hover:border-brand hover:text-brand-light`}
+          >
+            {e.isPublished ? "UNPUBLISH" : "PUBLISH"}
+          </button>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => remove(e.id)}
+            className={`${btn} border-red-500/40 text-red-400 hover:bg-red-500/10`}
           >
             DELETE
-          </TacticalButton>
+          </button>
         </div>
       ),
     },
   ];
 
   return (
-    <TacticalTable data={initialEvents} columns={columns} id="EVE_DIR_ROOT" />
+    <>
+      <PixelDataTable
+        data={initialEvents}
+        columns={columns}
+        empty="NO EVENTS"
+      />
+      {dialog}
+    </>
   );
 }

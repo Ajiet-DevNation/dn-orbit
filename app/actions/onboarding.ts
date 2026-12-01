@@ -1,22 +1,15 @@
 "use server";
 
-import { z } from "zod";
 import { Prisma } from "@prisma/client";
+import { revalidatePath } from "next/cache";
+import { lcHandleTaken } from "@/lib/access";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { revalidatePath } from "next/cache";
-import { USN_FORMAT_MESSAGE, USN_REGEX } from "@/lib/usn";
-
-const onboardingSchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters"),
-  usn: z.string().regex(USN_REGEX, USN_FORMAT_MESSAGE),
-  branch: z.string().min(2, "Branch is required"),
-  year: z.coerce.number().min(1).max(5),
-  lc_username: z
-    .string()
-    .min(1, "LeetCode username is required")
-    .regex(/^[a-zA-Z0-9_.-]+$/, "Invalid LeetCode username format"),
-});
+import { fetchLeetCodeStats } from "@/lib/lc-fetcher";
+import { parseProfileForm } from "@/lib/profile";
+import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
+import { rateLimit } from "@/lib/rate-limit";
+import { isAjietUsn } from "@/lib/usn";
 
 export async function submitOnboarding(formData: FormData) {
   const session = await auth();
@@ -25,24 +18,16 @@ export async function submitOnboarding(formData: FormData) {
     return { error: "Unauthorized" };
   }
 
-  const rawData = {
-    name: formData.get("name"),
-    usn: formData.get("usn"),
-    branch: formData.get("branch"),
-    year: formData.get("year"),
-    lc_username: formData.get("lc_username"),
-  };
-
-  const parsed = onboardingSchema.safeParse(rawData);
-
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0].message };
+  // Each submit calls LeetCode's unofficial API; don't let a loop proxy a
+  // flood through our egress IP.
+  if (!rateLimit(`onboarding:user:${session.user.id}`, 10, 60_000).ok) {
+    return { error: "Too many attempts. Please wait a minute and retry." };
   }
 
   try {
     const existingUser = await db.user.findUnique({
       where: { id: session.user.id },
-      select: { id: true },
+      select: { id: true, status: true, usn: true, role: true },
     });
 
     if (!existingUser) {
@@ -50,29 +35,92 @@ export async function submitOnboarding(formData: FormData) {
         error: "Your session is stale. Please sign out and sign in again.",
       };
     }
+    if (existingUser.status === "rejected") {
+      return { error: "Your membership request was not approved." };
+    }
+
+    // The DB role, not the session, picks the form: faculty skip USN / year /
+    // LeetCode.
+    const parsed = parseProfileForm(existingUser.role, formData);
+    if (!parsed.ok) {
+      return { error: parsed.error };
+    }
+
+    if (parsed.faculty) {
+      const updatedUser = await db.user.update({
+        where: { id: session.user.id },
+        data: parsed.data,
+      });
+      revalidatePath("/", "layout");
+      return {
+        success: true,
+        user: {
+          name: updatedUser.name,
+          usn: updatedUser.usn,
+          branch: updatedUser.branch,
+          lcUsername: updatedUser.lcUsername,
+        },
+      };
+    }
+
+    const { lc_username, ...profile } = parsed.data;
+
+    if (await lcHandleTaken(lc_username, session.user.id)) {
+      return {
+        error: "That LeetCode username is already linked to another member.",
+      };
+    }
+
+    try {
+      await fetchLeetCodeStats(lc_username);
+    } catch {
+      return { error: "Incorrect LeetCode username. Profile not found." };
+    }
+
+    // Auto-approve membership for verified AJIET students. Sign-in is already
+    // gated by the admin allowlist, and a well-formed AJIET USN (4JK…) plus a
+    // confirmed LeetCode profile is enough signal to skip the manual queue.
+    // Non-AJIET USNs stay `pending` for a one-click admin review. We never
+    // *demote* here — an already-approved user keeps their status.
+    //
+    // Only on FIRST onboarding of a pending account: a re-submitted form (the
+    // action id is in the client bundle) must not let someone an admin has
+    // since moved back to pending approve themselves again.
+    const autoApprove =
+      existingUser.status === "pending" &&
+      !existingUser.usn &&
+      isAjietUsn(profile.usn);
 
     const updatedUser = await db.user.update({
       where: { id: session.user.id },
       data: {
-        name: parsed.data.name,
-        usn: parsed.data.usn,
-        branch: parsed.data.branch,
-        year: parsed.data.year,
-        lcUsername: parsed.data.lc_username,
+        ...profile,
+        lcUsername: lc_username,
+        ...(autoApprove ? { status: "approved" as const } : {}),
       },
     });
 
+    // The LeetCode handle is new: queue it for the next drain rather than
+    // waiting for this member's GitHub side to come due.
+    await db.statsSyncState.upsert({
+      where: { userId: session.user.id },
+      create: { userId: session.user.id, lcDirty: true },
+      update: { lcDirty: true, nextAttemptAt: null, failCount: 0 },
+    });
+
     revalidatePath("/", "layout");
-    
+    // Onboarding makes a member visible on the public board.
+    invalidatePublic(PUBLIC_TAG.leaderboard);
+
     // We return the updated fields so the client can call NextAuth's `update()` method
-    return { 
-      success: true, 
+    return {
+      success: true,
       user: {
         name: updatedUser.name,
         usn: updatedUser.usn,
         branch: updatedUser.branch,
         lcUsername: updatedUser.lcUsername,
-      } 
+      },
     };
   } catch (error: unknown) {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -84,7 +132,8 @@ export async function submitOnboarding(formData: FormData) {
 
       if (error.code === "P2025") {
         return {
-          error: "Could not find your user record. Please sign out and sign in again.",
+          error:
+            "Could not find your user record. Please sign out and sign in again.",
         };
       }
     } else if (error instanceof Error) {
@@ -94,7 +143,10 @@ export async function submitOnboarding(formData: FormData) {
         stack: error.stack,
       });
 
-      if (error.message.includes("ETIMEDOUT") || error.message.includes("timed out")) {
+      if (
+        error.message.includes("ETIMEDOUT") ||
+        error.message.includes("timed out")
+      ) {
         return {
           error:
             "Database connection timed out. Please retry in a few seconds.",

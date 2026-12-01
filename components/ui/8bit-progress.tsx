@@ -1,8 +1,8 @@
-import { type VariantProps, cva } from "class-variance-authority";
+import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 
-export const progressVariants = cva("", {
+const progressVariants = cva("", {
   variants: {
     variant: {
       default: "",
@@ -50,16 +50,16 @@ function Progress({
         className={cn(
           "bg-primary/20 relative w-full overflow-hidden",
           heightClass,
-          font !== "normal" && "retro"
+          font !== "normal" && "retro",
         )}
         {...props}
       >
         <div
           data-slot="progress-indicator"
           className={cn(
-            "h-full transition-all",
+            "h-full transition-transform",
             variant === "retro" ? "flex w-full" : "w-full flex-1",
-            variant !== "retro" && (progressBg || "bg-primary")
+            variant !== "retro" && (progressBg || "bg-primary"),
           )}
           style={
             variant === "retro"
@@ -73,12 +73,13 @@ function Progress({
                 const filledSquares = Math.round(((value || 0) / 100) * 20);
                 return (
                   <div
+                    // biome-ignore lint/suspicious/noArrayIndexKey: fixed 20-square bar, never reorders
                     key={i}
                     className={cn(
                       "flex-1 h-full mx-[1px]",
                       i < filledSquares
                         ? progressBg || "bg-primary"
-                        : "bg-transparent"
+                        : "bg-transparent",
                     )}
                   />
                 );

@@ -1,18 +1,22 @@
 "use client";
 
-import { type VariantProps, cva } from "class-variance-authority";
+import { Slot, Slottable } from "@radix-ui/react-slot";
+import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 
+// The before: pseudo-element widens the tap target by 6px a side (h-9 → ~48px)
+// without changing the look: the pixel border is drawn out to about there.
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 text-sm font-medium whitespace-nowrap transition-all outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 rounded-none active:translate-y-1 relative border-none",
+  "inline-flex shrink-0 items-center justify-center gap-2 text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 rounded-none active:translate-y-1 relative border-none before:absolute before:-inset-1.5 before:content-['']",
   {
     variants: {
       variant: {
         default: "bg-foreground text-background",
         destructive: "bg-foreground text-background",
         outline: "bg-foreground text-background",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+        secondary:
+          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
       },
@@ -32,13 +36,19 @@ const buttonVariants = cva(
       size: "default",
       font: "retro",
     },
-  }
+  },
 );
 
 export interface BitButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   ref?: React.Ref<HTMLButtonElement>;
+  /**
+   * Render the passed child as the root (e.g. a `<Link>`/`<a>`) instead of a
+   * `<button>`, so navigational links can wear the pixel chrome. The pixel
+   * border/shadow decorations are slotted in as siblings via `Slottable`.
+   */
+  asChild?: boolean;
 }
 
 function Button({
@@ -47,19 +57,21 @@ function Button({
   variant = "default",
   size = "default",
   font,
+  asChild = false,
   ...props
 }: BitButtonProps) {
+  const Comp = asChild ? Slot : "button";
   return (
-    <button
+    <Comp
       data-slot="button"
       className={cn(
         buttonVariants({ variant, size, font }),
         font !== "normal" && "retro",
-        className
+        className,
       )}
       {...props}
     >
-      {children}
+      <Slottable>{children}</Slottable>
 
       {variant !== "ghost" && variant !== "link" && size !== "icon" && (
         <>
@@ -87,10 +99,10 @@ function Button({
           )}
         </>
       )}
-    </button>
+    </Comp>
   );
 }
 
-export { Button, buttonVariants };
+export { Button };
 
 export default Button;

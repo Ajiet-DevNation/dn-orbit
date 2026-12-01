@@ -1,9 +1,14 @@
-import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { usesSecureCookies } from "@/lib/cookies";
+import { canAccessAdmin, isProfileComplete } from "@/lib/roles";
 
-const publicRoutes = ["/login", "/api/auth"];
-const isPublicRoute = (path: string) => publicRoutes.some(route => path.startsWith(route));
+// Routes that require an authenticated (club-member) session. Everything else —
+// including the landing page `/` — is public and browsable without signing in.
+const protectedRoutes = ["/onboarding", "/admin"];
+const isProtectedRoute = (path: string) =>
+  protectedRoutes.some((route) => path.startsWith(route));
 
 /**
  * Next.js 16 Proxy (replaces the deprecated middleware convention).
@@ -13,24 +18,40 @@ const isPublicRoute = (path: string) => publicRoutes.some(route => path.startsWi
  * `crypto` — that module is unavailable in the Edge Runtime that proxy
  * runs in. `getToken()` only decodes the JWT cookie via `jose` (Edge-safe).
  *
- * The JWT contains `id`, `role`, `usn`, `branch`, `lcUsername`, and
- * `accessToken` — set by the jwt callback in lib/auth.ts.
+ * The JWT contains `id`, `role`, `status`, `usn`, `branch` and
+ * `lcUsername` — set by the jwt callback in lib/auth.ts. (Never the GitHub
+ * token: that stays encrypted in the DB.)
  */
 export async function proxy(req: NextRequest) {
-  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+  // `getToken()` must read the session cookie with the same name + encryption
+  // salt Auth.js used to write it. On HTTPS (Vercel) that's the `__Secure-`
+  // prefixed cookie; getToken defaults to the bare HTTP name, so we must tell it
+  // explicitly or the session reads as null and every member is bounced to
+  // /login. The secret is resolved the same way lib/auth.ts resolves it
+  // (AUTH_SECRET ?? NEXTAUTH_SECRET) so the two sides can never diverge.
+  const token = await getToken({
+    req,
+    secret: process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET,
+    secureCookie: usesSecureCookies(
+      req.nextUrl.protocol,
+      req.headers.get("x-forwarded-proto"),
+    ),
+  });
   const isLoggedIn = !!token;
   const path = req.nextUrl.pathname;
 
-  console.log(`[Proxy] Path: ${path} | isLoggedIn: ${isLoggedIn}`);
-
   // Let API auth routes, next internal routes, and public assets pass through
-  if (path.startsWith("/api/auth") || path.startsWith("/_next") || path.includes("favicon.ico")) {
+  if (
+    path.startsWith("/api/auth") ||
+    path.startsWith("/_next") ||
+    path.includes("favicon.ico")
+  ) {
     return NextResponse.next();
   }
 
-  // Redirect unauthenticated users to login
-  if (!isLoggedIn && !isPublicRoute(path) && path !== "/") {
-    console.log(`[Proxy] Redirecting unauthenticated user to /login`);
+  // Only the member-only areas require a session. The landing page and all other
+  // public routes render for anonymous visitors.
+  if (!isLoggedIn && isProtectedRoute(path)) {
     return NextResponse.redirect(new URL("/login", req.nextUrl));
   }
 
@@ -41,30 +62,31 @@ export async function proxy(req: NextRequest) {
     const lcUsername = token.lcUsername as string | null;
     const role = token.role as string | undefined;
 
-    const isOnboarded = !!(usn && branch && lcUsername);
-    console.log(`[Proxy] User onboarded: ${isOnboarded} (USN: ${usn})`);
+    const isOnboarded = isProfileComplete({ role, usn, branch, lcUsername });
 
     // If on login page but logged in, redirect based on onboarding status
     if (path.startsWith("/login")) {
-      console.log(`[Proxy] Logged in user on /login, redirecting to ${isOnboarded ? "/dashboard" : "/onboarding"}`);
-      return NextResponse.redirect(new URL(isOnboarded ? "/dashboard" : "/onboarding", req.nextUrl));
+      return NextResponse.redirect(
+        new URL(isOnboarded ? "/" : "/onboarding", req.nextUrl),
+      );
     }
 
     // If not onboarded and trying to access protected route (except onboarding and public APIs)
-    if (!isOnboarded && !path.startsWith("/onboarding") && !path.startsWith("/api")) {
-      console.log(`[Proxy] User not onboarded, redirecting to /onboarding`);
+    if (
+      !isOnboarded &&
+      !path.startsWith("/onboarding") &&
+      !path.startsWith("/api")
+    ) {
       return NextResponse.redirect(new URL("/onboarding", req.nextUrl));
     }
 
     // If onboarded and trying to access onboarding, redirect away
     if (isOnboarded && path.startsWith("/onboarding")) {
-      console.log(`[Proxy] User already onboarded, redirecting away from /onboarding`);
-      return NextResponse.redirect(new URL("/dashboard", req.nextUrl));
+      return NextResponse.redirect(new URL("/", req.nextUrl));
     }
 
     // Admin Route Protection
-    if (path.startsWith("/admin") && role !== "admin") {
-      console.log(`[Proxy] Non-admin tried to access /admin`);
+    if (path.startsWith("/admin") && !canAccessAdmin(role)) {
       return NextResponse.redirect(new URL("/", req.nextUrl));
     }
   }

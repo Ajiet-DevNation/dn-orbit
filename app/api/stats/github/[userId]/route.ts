@@ -1,16 +1,20 @@
 // app/api/stats/github/[userId]/route.ts
 // Module 2 — GitHub Stats Integration
 
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { fetchGitHubStats } from "@/lib/github";
+import { githubAccessToken } from "@/lib/github-token";
+import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { canAccessAdmin } from "@/lib/roles";
+import { saveGithubStats } from "@/lib/statsSync";
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ userId: string }> }
+  req: NextRequest,
+  { params }: { params: Promise<{ userId: string }> },
 ) {
   const { userId } = await params;
 
@@ -21,7 +25,7 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const isAdmin = session.user.role === "admin";
+  const isAdmin = canAccessAdmin(session.user.role);
   const isSelf = session.user.id === userId;
 
   if (!isSelf && !isAdmin) {
@@ -44,7 +48,7 @@ export async function GET(
   if (!user.githubUsername) {
     return NextResponse.json(
       { error: "User has no GitHub username linked" },
-      { status: 422 }
+      { status: 422 },
     );
   }
 
@@ -55,8 +59,7 @@ export async function GET(
   });
 
   const isFresh =
-    cached &&
-    Date.now() - new Date(cached.fetchedAt).getTime() < CACHE_TTL_MS;
+    cached && Date.now() - new Date(cached.fetchedAt).getTime() < CACHE_TTL_MS;
 
   if (isFresh) {
     return NextResponse.json({
@@ -68,24 +71,52 @@ export async function GET(
     });
   }
 
+  // Cache miss: the next step calls upstream. Throttle per caller so a stale
+  // row (or an upstream outage) can't turn reloads into an API flood.
+  const limit = rateLimit(
+    rateLimitKey(req, "stats-github", session.user.id),
+    10,
+    60_000,
+  );
+  if (!limit.ok) return tooManyRequests(limit);
+
   // ── 4. Fetch from GitHub API ───────────────────────────────
-  const accessToken = session.user.accessToken;
+  // Read the OAuth token from the DB Account row, NOT the session — the token is
+  // deliberately not serialized into the session (it would leak to the browser
+  // via /api/auth/session). When the caller is viewing their OWN stats we use
+  // their own token (unlocks private repos); when an admin views someone else's
+  // stats we fall back to the ADMIN's own token, which can only see that
+  // person's public repos.
+  const tokenOwnerId = isSelf ? userId : session.user.id;
+  const accessToken = await githubAccessToken(tokenOwnerId);
 
   if (!accessToken) {
     return NextResponse.json(
-      { error: "No GitHub access token found in session" },
-      { status: 500 }
+      { error: "No GitHub access token available" },
+      { status: 422 },
     );
   }
 
-  let stats;
+  // Open-source PR bar is admin-tunable; default to 10 stars if unset.
+  const weightConfig = await db.scoreWeight.findFirst({
+    select: { ghOpenSourceMinStars: true },
+  });
+  const openSourceMinStars = weightConfig?.ghOpenSourceMinStars ?? 10;
+
+  let stats: Awaited<ReturnType<typeof fetchGitHubStats>>;
   try {
-    stats = await fetchGitHubStats(user.githubUsername, accessToken);
+    // Private-repo stats are only valid when the caller is reading their OWN
+    // GitHub data with their OWN token. An admin viewing someone else's stats
+    // uses the admin's token, which can only see that person's public repos.
+    stats = await fetchGitHubStats(user.githubUsername, accessToken, {
+      includePrivate: isSelf,
+      openSourceMinStars,
+    });
   } catch (err) {
     console.error("[github-stats] Failed:", err);
     return NextResponse.json(
       { error: "Failed to fetch stats from GitHub" },
-      { status: 502 }
+      { status: 502 },
     );
   }
 
@@ -95,20 +126,22 @@ export async function GET(
     totalCommits: stats.totalCommits,
     totalPrs: stats.totalPrs,
     totalStars: stats.totalStars,
+    openSourcePrs: stats.openSourcePrs,
     topLanguages: stats.topLanguages,
     fetchedAt: new Date(),
   };
 
-  const existing = await db.githubStats.findFirst({ where: { userId } });
-
-  const saved = existing
-    ? await db.githubStats.update({
-      where: { id: existing.id },
-      data: statsData,
-    })
-    : await db.githubStats.create({
-      data: { userId, ...statsData },
+  // An admin's view was fetched with the ADMIN's token, so it only saw the
+  // member's public repos. Saving it would overwrite the member's private-repo
+  // stats until their next refresh — show it, don't store it.
+  if (!isSelf) {
+    return NextResponse.json({
+      data: { userId, ...statsData, githubUsername: user.githubUsername },
+      source: "fresh-public",
     });
+  }
+
+  const saved = await saveGithubStats(userId, statsData);
 
   // ── 6. Return response (WITH githubUsername) ───────────────
   return NextResponse.json({

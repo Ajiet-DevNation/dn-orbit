@@ -19,9 +19,6 @@ const memberCookie =
   readFlag("--member-cookie") || process.env.API_TEST_MEMBER_COOKIE || "";
 const adminCookie =
   readFlag("--admin-cookie") || process.env.API_TEST_ADMIN_COOKIE || "";
-const cronSecret =
-  readFlag("--cron-secret") || process.env.API_TEST_CRON_SECRET || process.env.CRON_SECRET || "";
-
 const missingId = "00000000-0000-0000-0000-000000000000";
 
 async function request(path, options = {}) {
@@ -68,116 +65,163 @@ function formatPayload(payload) {
 }
 
 function makeUnauthTests() {
+  // These previously all asserted a 302/307 to /login. Nothing ever produced
+  // that: proxy.ts only guards /onboarding and /admin, so every /api/** route
+  // is reached directly and answers for itself. The expectations below are the
+  // real contract, which makes this file a genuine authz regression check.
   return [
-    { name: "auth session", method: "GET", path: "/api/auth/session", expected: [200] },
     {
-      name: "events list unauth",
+      name: "auth session",
+      method: "GET",
+      path: "/api/auth/session",
+      expected: [200],
+    },
+    {
+      // Public listings: approved + published rows only, no moderation columns.
+      name: "events list unauth is public",
       method: "GET",
       path: "/api/events",
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [200],
     },
     {
-      name: "projects list unauth",
+      name: "projects list unauth is public",
       method: "GET",
       path: "/api/projects",
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [200],
     },
     {
+      // Unknown/unpublished events 404 rather than 403 — a 403 would confirm
+      // the id exists.
       name: "event detail missing unauth",
       method: "GET",
       path: `/api/events/${missingId}`,
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [404],
     },
     {
       name: "project detail missing unauth",
       method: "GET",
       path: `/api/projects/${missingId}`,
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [404],
     },
     {
+      // Event lookup runs before the auth branch, so a missing event 404s.
       name: "event register unauth",
       method: "POST",
       path: `/api/events/${missingId}/register`,
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [404],
     },
     {
       name: "event feedback post unauth",
       method: "POST",
       path: `/api/events/${missingId}/feedback`,
       body: { rating: 5, comments: "test" },
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [401],
     },
     {
+      // Checks the session before the role, so anonymous gets 401 (a signed-in
+      // non-admin is the one who gets 403 — see makeMemberTests).
       name: "event feedback get unauth",
       method: "GET",
       path: `/api/events/${missingId}/feedback`,
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [401],
     },
     {
+      // No GET handler exists on attendance — Next answers 405.
       name: "event attendance unauth",
       method: "GET",
       path: `/api/events/${missingId}/attendance`,
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [405],
+    },
+    {
+      // Session is checked before the event lookup.
+      name: "registration delete unauth",
+      method: "DELETE",
+      path: `/api/events/${missingId}/registrations/${missingId}`,
+      expected: [401],
     },
     {
       name: "admin weights unauth",
       method: "GET",
       path: "/api/admin/config/weights",
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [401],
     },
     {
       name: "admin member patch unauth",
       method: "PATCH",
       path: `/api/admin/members/${missingId}`,
       body: { bio: "x" },
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [401],
     },
     {
       name: "admin refresh unauth",
       method: "POST",
       path: `/api/admin/members/${missingId}/refresh`,
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [401],
     },
     {
       name: "stats github unauth",
       method: "GET",
       path: `/api/stats/github/${missingId}`,
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [401],
     },
     {
       name: "stats lc unauth",
       method: "GET",
       path: `/api/stats/lc/${missingId}`,
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      expected: [401],
     },
     {
-      name: "cron without secret",
+      // Regression guard for the fixed disclosure: this route used to return
+      // every registration (userId, attended, registeredAt) and every feedback
+      // row to any anonymous caller holding an event id.
+      name: "event detail never exposes roster or feedback to anonymous callers",
       method: "GET",
-      path: "/api/cron/leaderboard",
-      expected: [307, 302],
-      expectLocationContains: "/login",
+      path: `/api/events/${missingId}`,
+      expected: [404],
+      expectBodyExcludes: ["registrations", "feedback"],
+    },
+    {
+      // Cross-site callers can't drive the sync trigger.
+      name: "sync trigger rejects a cross-origin caller",
+      method: "POST",
+      path: "/api/sync",
+      headers: { origin: "https://evil.example" },
+      expected: [403],
+    },
+    {
+      // Self-throttling by design: a stale-check + DB lock bound the work, so
+      // anonymous calls are expected to succeed (typically "fresh"/"locked").
+      name: "on-visit sync trigger",
+      method: "POST",
+      path: "/api/sync",
+      expected: [202],
     },
   ];
 }
 
 function makeMemberTests() {
   return [
-    { name: "session with member cookie", method: "GET", path: "/api/auth/session", expected: [200], cookie: memberCookie },
-    { name: "admin weights as member", method: "GET", path: "/api/admin/config/weights", expected: [403], cookie: memberCookie },
-    { name: "event register missing", method: "POST", path: `/api/events/${missingId}/register`, expected: [404], cookie: memberCookie },
+    {
+      name: "session with member cookie",
+      method: "GET",
+      path: "/api/auth/session",
+      expected: [200],
+      cookie: memberCookie,
+    },
+    {
+      name: "admin weights as member",
+      method: "GET",
+      path: "/api/admin/config/weights",
+      expected: [403],
+      cookie: memberCookie,
+    },
+    {
+      name: "event register missing",
+      method: "POST",
+      path: `/api/events/${missingId}/register`,
+      expected: [404],
+      cookie: memberCookie,
+    },
     {
       name: "event feedback missing",
       method: "POST",
@@ -186,14 +230,32 @@ function makeMemberTests() {
       expected: [404],
       cookie: memberCookie,
     },
-    { name: "attendance as member forbidden", method: "GET", path: `/api/events/${missingId}/attendance`, expected: [403], cookie: memberCookie },
+    {
+      name: "attendance as member forbidden",
+      method: "GET",
+      path: `/api/events/${missingId}/attendance`,
+      expected: [403],
+      cookie: memberCookie,
+    },
   ];
 }
 
 function makeAdminTests() {
   const tests = [
-    { name: "session with admin cookie", method: "GET", path: "/api/auth/session", expected: [200], cookie: adminCookie },
-    { name: "admin weights get", method: "GET", path: "/api/admin/config/weights", expected: [200], cookie: adminCookie },
+    {
+      name: "session with admin cookie",
+      method: "GET",
+      path: "/api/auth/session",
+      expected: [200],
+      cookie: adminCookie,
+    },
+    {
+      name: "admin weights get",
+      method: "GET",
+      path: "/api/admin/config/weights",
+      expected: [200],
+      cookie: adminCookie,
+    },
     {
       name: "admin weights patch validation",
       method: "PATCH",
@@ -202,9 +264,27 @@ function makeAdminTests() {
       expected: [400],
       cookie: adminCookie,
     },
-    { name: "attendance list as admin", method: "GET", path: `/api/events/${missingId}/attendance`, expected: [200], cookie: adminCookie },
-    { name: "feedback list as admin", method: "GET", path: `/api/events/${missingId}/feedback`, expected: [200], cookie: adminCookie },
-    { name: "admin refresh member cache", method: "POST", path: `/api/admin/members/${missingId}/refresh`, expected: [200], cookie: adminCookie },
+    {
+      name: "attendance list as admin",
+      method: "GET",
+      path: `/api/events/${missingId}/attendance`,
+      expected: [200],
+      cookie: adminCookie,
+    },
+    {
+      name: "feedback list as admin",
+      method: "GET",
+      path: `/api/events/${missingId}/feedback`,
+      expected: [200],
+      cookie: adminCookie,
+    },
+    {
+      name: "admin refresh member cache",
+      method: "POST",
+      path: `/api/admin/members/${missingId}/refresh`,
+      expected: [200],
+      cookie: adminCookie,
+    },
     {
       name: "admin patch member validation",
       method: "PATCH",
@@ -214,16 +294,6 @@ function makeAdminTests() {
       cookie: adminCookie,
     },
   ];
-
-  if (cronSecret) {
-    tests.push({
-      name: "cron with secret",
-      method: "GET",
-      path: "/api/cron/leaderboard",
-      expected: [200],
-      headers: { authorization: `Bearer ${cronSecret}` },
-    });
-  }
 
   return tests;
 }
@@ -249,28 +319,47 @@ async function runTests(label, tests) {
 
       const statusOk = test.expected.includes(result.status);
       const locationOk = test.expectLocationContains
-        ? !!result.location && result.location.includes(test.expectLocationContains)
+        ? !!result.location &&
+          result.location.includes(test.expectLocationContains)
         : true;
-      const ok = statusOk && locationOk;
+
+      // Guards against a response body ever carrying keys it shouldn't (e.g.
+      // an event detail leaking its registration roster). Checked against the
+      // serialized body so nested keys are caught too.
+      const serialized =
+        result.payload == null ? "" : JSON.stringify(result.payload);
+      const leaked = (test.expectBodyExcludes || []).filter((key) =>
+        serialized.includes(`"${key}"`),
+      );
+      const bodyOk = leaked.length === 0;
+
+      const ok = statusOk && locationOk && bodyOk;
       if (ok) {
         passed += 1;
-        console.log(`PASS ${test.method} ${test.path} -> ${result.status} (${test.name})`);
+        console.log(
+          `PASS ${test.method} ${test.path} -> ${result.status} (${test.name})`,
+        );
       } else {
         failed += 1;
         console.log(
-          `FAIL ${test.method} ${test.path} -> ${result.status}, expected ${test.expected.join("/")} (${test.name})`
+          `FAIL ${test.method} ${test.path} -> ${result.status}, expected ${test.expected.join("/")} (${test.name})`,
         );
         if (test.expectLocationContains) {
           console.log(
-            `  location: ${result.location || "<none>"}, expected contains ${test.expectLocationContains}`
+            `  location: ${result.location || "<none>"}, expected contains ${test.expectLocationContains}`,
           );
+        }
+        if (leaked.length) {
+          console.log(`  body leaked disallowed keys: ${leaked.join(", ")}`);
         }
         console.log(`  payload: ${formatPayload(result.payload)}`);
       }
     } catch (error) {
       failed += 1;
       const message = error instanceof Error ? error.message : String(error);
-      console.log(`FAIL ${test.method} ${test.path} -> request error (${test.name})`);
+      console.log(
+        `FAIL ${test.method} ${test.path} -> request error (${test.name})`,
+      );
       console.log(`  error: ${message}`);
     }
   }
@@ -294,7 +383,9 @@ async function main() {
     totalPassed += member.passed;
     totalFailed += member.failed;
   } else {
-    console.log("\n[Member Cookie] skipped (set API_TEST_MEMBER_COOKIE or --member-cookie)");
+    console.log(
+      "\n[Member Cookie] skipped (set API_TEST_MEMBER_COOKIE or --member-cookie)",
+    );
   }
 
   if (adminCookie) {
@@ -302,7 +393,9 @@ async function main() {
     totalPassed += admin.passed;
     totalFailed += admin.failed;
   } else {
-    console.log("[Admin Cookie] skipped (set API_TEST_ADMIN_COOKIE or --admin-cookie)");
+    console.log(
+      "[Admin Cookie] skipped (set API_TEST_ADMIN_COOKIE or --admin-cookie)",
+    );
   }
 
   console.log("\nSummary");

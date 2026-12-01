@@ -1,6 +1,51 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { fetchGitHubStats } from "@/lib/github";
+import { githubAccessToken } from "@/lib/github-token";
 import { fetchLeetCodeStats } from "@/lib/lc-fetcher";
+
+// One stats row per member, written in place. user_id isn't unique in the
+// schema (the relation is a list), so a drain racing a manual refresh could
+// insert a second row, and a later unordered findFirst then kept updating the
+// OLD row while the board read the new one — stats looked frozen. Both writers
+// below update the newest row and delete any strays, so duplicates self-heal.
+
+type GithubStatsData = Omit<Prisma.GithubStatsCreateManyInput, "id" | "userId">;
+type LcStatsData = Omit<Prisma.LcStatsCreateManyInput, "id" | "userId">;
+
+export async function saveGithubStats(userId: string, data: GithubStatsData) {
+  const [keep, ...strays] = await db.githubStats.findMany({
+    where: { userId },
+    orderBy: { fetchedAt: "desc" },
+    select: { id: true },
+  });
+  const saved = keep
+    ? await db.githubStats.update({ where: { id: keep.id }, data })
+    : await db.githubStats.create({ data: { userId, ...data } });
+  if (strays.length > 0) {
+    await db.githubStats.deleteMany({
+      where: { id: { in: strays.map((r) => r.id) } },
+    });
+  }
+  return saved;
+}
+
+export async function saveLcStats(userId: string, data: LcStatsData) {
+  const [keep, ...strays] = await db.lcStats.findMany({
+    where: { userId },
+    orderBy: { fetchedAt: "desc" },
+    select: { id: true },
+  });
+  const saved = keep
+    ? await db.lcStats.update({ where: { id: keep.id }, data })
+    : await db.lcStats.create({ data: { userId, ...data } });
+  if (strays.length > 0) {
+    await db.lcStats.deleteMany({
+      where: { id: { in: strays.map((r) => r.id) } },
+    });
+  }
+  return saved;
+}
 
 type SyncResult = {
   provider: "github" | "lc";
@@ -9,18 +54,13 @@ type SyncResult = {
   detail: string;
 };
 
-async function syncGitHubStatsForUser(userId: string) {
-  const account = await db.account.findFirst({
-    where: {
-      userId,
-      provider: "github",
-      access_token: {
-        not: null,
-      },
-    },
-  });
+export async function syncGitHubStatsForUser(
+  userId: string,
+  openSourceMinStars: number,
+): Promise<SyncResult> {
+  const accessToken = await githubAccessToken(userId);
 
-  if (!account?.access_token) {
+  if (!accessToken) {
     return {
       provider: "github" as const,
       userId,
@@ -44,27 +84,23 @@ async function syncGitHubStatsForUser(userId: string) {
   }
 
   try {
-    const stats = await fetchGitHubStats(user.githubUsername, account.access_token);
-    const existing = await db.githubStats.findFirst({ where: { userId } });
+    // The account token belongs to this same user, so we can safely read their
+    // private repositories for the leaderboard.
+    const stats = await fetchGitHubStats(user.githubUsername, accessToken, {
+      includePrivate: true,
+      openSourceMinStars,
+    });
     const statsData = {
       reposCount: stats.reposCount,
       totalCommits: stats.totalCommits,
       totalPrs: stats.totalPrs,
       totalStars: stats.totalStars,
+      openSourcePrs: stats.openSourcePrs,
       topLanguages: stats.topLanguages,
       fetchedAt: new Date(),
     };
 
-    if (existing) {
-      await db.githubStats.update({
-        where: { id: existing.id },
-        data: statsData,
-      });
-    } else {
-      await db.githubStats.create({
-        data: { userId, ...statsData },
-      });
-    }
+    await saveGithubStats(userId, statsData);
 
     return {
       provider: "github" as const,
@@ -73,7 +109,13 @@ async function syncGitHubStatsForUser(userId: string) {
       detail: "REFRESHED",
     };
   } catch (error) {
-    console.error("[stats-sync] GitHub refresh failed:", { userId, error });
+    // One line per failure — a member with a revoked token 401s on every sync,
+    // and a full stack dump per member per run makes the dev log unreadable.
+    console.error(
+      `[stats-sync] GitHub refresh failed for ${userId}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
     return {
       provider: "github" as const,
       userId,
@@ -83,7 +125,9 @@ async function syncGitHubStatsForUser(userId: string) {
   }
 }
 
-async function syncLeetCodeStatsForUser(userId: string) {
+export async function syncLeetCodeStatsForUser(
+  userId: string,
+): Promise<SyncResult> {
   const user = await db.user.findUnique({
     where: { id: userId },
     select: { lcUsername: true },
@@ -100,7 +144,6 @@ async function syncLeetCodeStatsForUser(userId: string) {
 
   try {
     const stats = await fetchLeetCodeStats(user.lcUsername);
-    const existing = await db.lcStats.findFirst({ where: { userId } });
     const statsData = {
       totalSolved: stats.totalSolved,
       easySolved: stats.easySolved,
@@ -111,16 +154,7 @@ async function syncLeetCodeStatsForUser(userId: string) {
       fetchedAt: new Date(),
     };
 
-    if (existing) {
-      await db.lcStats.update({
-        where: { id: existing.id },
-        data: statsData,
-      });
-    } else {
-      await db.lcStats.create({
-        data: { userId, ...statsData },
-      });
-    }
+    await saveLcStats(userId, statsData);
 
     return {
       provider: "lc" as const,
@@ -129,7 +163,11 @@ async function syncLeetCodeStatsForUser(userId: string) {
       detail: "REFRESHED",
     };
   } catch (error) {
-    console.error("[stats-sync] LeetCode refresh failed:", { userId, error });
+    console.error(
+      `[stats-sync] LeetCode refresh failed for ${userId}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
     return {
       provider: "lc" as const,
       userId,
@@ -137,41 +175,4 @@ async function syncLeetCodeStatsForUser(userId: string) {
       detail: "LEETCODE_REFRESH_FAILED",
     };
   }
-}
-
-export async function syncAllStats() {
-  const users = await db.user.findMany({
-    select: {
-      id: true,
-      lcUsername: true,
-      accounts: {
-        where: {
-          provider: "github",
-          access_token: {
-            not: null,
-          },
-        },
-        select: {
-          id: true,
-        },
-      },
-    },
-  });
-
-  const results: SyncResult[] = [];
-
-  for (const user of users) {
-    if (user.accounts.length > 0) {
-      results.push(await syncGitHubStatsForUser(user.id));
-    }
-
-    if (user.lcUsername) {
-      results.push(await syncLeetCodeStatsForUser(user.id));
-    }
-  }
-
-  return {
-    totalUsers: users.length,
-    results,
-  };
 }

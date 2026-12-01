@@ -1,20 +1,55 @@
 "use client";
 
-import React, { useTransition, useOptimistic, useState } from "react";
-import { TacticalTable } from "@/components/ui/TacticalTable";
-import { TacticalButton } from "@/components/ui/TacticalButton";
-import { TacticalFeedback } from "@/components/ui/TacticalFeedback";
-import { deleteProject } from "./actions";
 import { useRouter } from "next/navigation";
+import { useOptimistic, useState, useTransition } from "react";
+import {
+  type PixelColumn,
+  PixelDataTable,
+} from "@/components/admin/PixelDataTable";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/8bit-select";
+import { toast } from "@/components/ui/8bit-toast";
+import { useConfirm } from "@/components/ui/PixelConfirm";
+import { errorMessage } from "@/lib/utils";
+import {
+  deleteProject,
+  updateProjectImage,
+  updateProjectProgress,
+  updateProjectStatus,
+} from "./actions";
+import { CoverImageDialog } from "./CoverImageDialog";
+
+type ReviewStatus = "pending" | "approved" | "rejected";
+
+// DB enum values (prisma ProjectStatus) paired with friendlier labels. Values
+// must stay in sync with the enum / updateProjectStatus signature.
+type ProjectStatus = "planning" | "active" | "completed" | "stalled";
+const STATUS_OPTIONS: { value: ProjectStatus; label: string }[] = [
+  { value: "planning", label: "PLANNING" },
+  { value: "active", label: "BUILDING" },
+  { value: "completed", label: "COMPLETED" },
+  { value: "stalled", label: "STALLED" },
+];
 
 interface Project {
   id: string;
   title: string;
   description: string | null;
+  /** Admin-pasted cover; null means "fall back" (auto cover / placeholder). */
+  imageUrl: string | null;
   status: string;
-  progressPct: number;
+  /** Null for GitHub imports — the meter has no figure to show. */
+  progressPct: number | null;
   githubRepoUrl: string | null;
-  isApproved: boolean;
+  /** "owner/name" for GitHub imports; null for member submissions. */
+  githubRepoFullName: string | null;
+  source: "manual" | "github";
+  reviewStatus: ReviewStatus;
   submittedAt: Date;
   leadName: string;
   leadGithub: string | null;
@@ -24,162 +59,381 @@ interface ProjectTableProps {
   initialProjects: Project[];
 }
 
+// Editable 0–100 progress cell. Uncontrolled (typing stays local); `key={value}`
+// remounts it to the latest committed value, so it resets after a save without a
+// state-syncing effect. Commits on blur / Enter, only when the value changed.
+function ProgressInput({
+  value,
+  disabled,
+  onCommit,
+}: {
+  value: number;
+  disabled?: boolean;
+  onCommit: (n: number) => void;
+}) {
+  const commit = (el: HTMLInputElement) => {
+    const n = Math.max(0, Math.min(100, Math.round(Number(el.value) || 0)));
+    el.value = String(n);
+    if (n !== value) onCommit(n);
+  };
+
+  return (
+    <div className="flex items-center gap-1">
+      <input
+        key={value}
+        type="number"
+        min={0}
+        max={100}
+        defaultValue={value}
+        disabled={disabled}
+        aria-label="Progress percent"
+        onBlur={(e) => commit(e.currentTarget)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        className="retro w-12 border-2 border-white/15 bg-black/40 px-1.5 py-1 text-[9px] tabular-nums text-zinc-200 outline-none focus:border-brand/50 disabled:opacity-50"
+      />
+      <span className="retro text-[9px] text-zinc-500">%</span>
+    </div>
+  );
+}
+
 export function ProjectTable({ initialProjects }: ProjectTableProps) {
   const [isPending, startTransition] = useTransition();
-  const [feedback, setFeedback] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const router = useRouter();
+  const { confirm, dialog } = useConfirm();
+  // Row whose cover is open in the editor dialog; null = dialog closed.
+  const [coverEdit, setCoverEdit] = useState<Project | null>(null);
 
   const [optimisticProjects, addOptimisticAction] = useOptimistic(
     initialProjects,
-    (state, action: { type: 'publish' | 'unpublish' | 'delete', id: string }) => {
-      if (action.type === 'publish') {
-        return state.map(p => p.id === action.id ? { ...p, isApproved: true } : p);
+    (
+      state,
+      action:
+        | { type: "approve" | "reject" | "delete"; id: string }
+        | { type: "status"; id: string; status: ProjectStatus }
+        | { type: "progress"; id: string; progressPct: number }
+        | { type: "image"; id: string; imageUrl: string | null },
+    ) => {
+      if (action.type === "approve") {
+        return state.map((p) =>
+          p.id === action.id ? { ...p, reviewStatus: "approved" as const } : p,
+        );
       }
-      if (action.type === 'unpublish') {
-        return state.map(p => p.id === action.id ? { ...p, isApproved: false } : p);
+      if (action.type === "reject") {
+        return state.map((p) =>
+          p.id === action.id ? { ...p, reviewStatus: "rejected" as const } : p,
+        );
       }
-      if (action.type === 'delete') {
-        return state.filter(p => p.id !== action.id);
+      if (action.type === "status") {
+        return state.map((p) =>
+          p.id === action.id ? { ...p, status: action.status } : p,
+        );
+      }
+      if (action.type === "progress") {
+        return state.map((p) =>
+          p.id === action.id ? { ...p, progressPct: action.progressPct } : p,
+        );
+      }
+      if (action.type === "image") {
+        return state.map((p) =>
+          p.id === action.id ? { ...p, imageUrl: action.imageUrl } : p,
+        );
+      }
+      if (action.type === "delete") {
+        return state.filter((p) => p.id !== action.id);
       }
       return state;
-    }
+    },
   );
 
-  const handlePublishToggle = async (id: string, publish: boolean) => {
+  const handleStatus = (id: string, status: ProjectStatus) => {
     startTransition(async () => {
-      addOptimisticAction({ type: publish ? 'publish' : 'unpublish', id });
+      addOptimisticAction({ type: "status", id, status });
+      try {
+        await updateProjectStatus(id, status);
+        toast.success("Status updated");
+      } catch (err) {
+        toast.error(
+          `STATUS_FAILURE: ${err instanceof Error ? err.message : "UNKNOWN"}`,
+        );
+      }
+    });
+  };
+
+  const handleProgress = (id: string, progressPct: number) => {
+    startTransition(async () => {
+      addOptimisticAction({ type: "progress", id, progressPct });
+      try {
+        await updateProjectProgress(id, progressPct);
+        toast.success("Progress updated");
+      } catch (err) {
+        toast.error(
+          "PROGRESS_FAILURE: " +
+            (err instanceof Error ? err.message : "UNKNOWN"),
+        );
+      }
+    });
+  };
+
+  // Paste-URL cover save. The dialog stays open on failure so the admin can
+  // see the error and retry; on success it closes and the optimistic row (the
+  // thumbnail) already shows the new image.
+  const handleImageSave = (id: string, imageUrl: string | null) => {
+    startTransition(async () => {
+      addOptimisticAction({ type: "image", id, imageUrl });
+      try {
+        await updateProjectImage(id, imageUrl);
+        setCoverEdit(null);
+        toast.success("Cover image updated");
+      } catch (err) {
+        toast.error(
+          `IMAGE_FAILURE: ${err instanceof Error ? err.message : "UNKNOWN"}`,
+        );
+      }
+    });
+  };
+
+  const handleReview = async (id: string, action: "approve" | "reject") => {
+    startTransition(async () => {
+      addOptimisticAction({ type: action, id });
       try {
         const res = await fetch(`/api/admin/projects/${id}/approve`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ isApproved: publish }),
+          body: JSON.stringify({ action }),
         });
-        if (!res.ok) throw new Error(await res.text());
+        if (!res.ok) throw new Error(await errorMessage(res));
         router.refresh();
-        setFeedback({
-          message: publish ? "PROJECT_PUBLISHED" : "PROJECT_UNPUBLISHED",
-          type: "success",
-        });
+        toast.success(
+          action === "approve" ? "Project approved" : "Project rejected",
+        );
       } catch (err) {
-        setFeedback({
-          message: (publish ? "PUBLISH" : "UNPUBLISH") + "_FAILURE: " + (err instanceof Error ? err.message : "UNKNOWN"),
-          type: "error"
-        });
+        toast.error(
+          action.toUpperCase() +
+            "_FAILURE: " +
+            (err instanceof Error ? err.message : "UNKNOWN"),
+        );
       }
     });
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("CONFIRM_PROJECT_DELETION? THIS ACTION IS IRREVERSIBLE.")) return;
+    const ok = await confirm({
+      title: "DELETE PROJECT",
+      message: "CONFIRM_PROJECT_DELETION? THIS ACTION IS IRREVERSIBLE.",
+      confirmLabel: "DELETE",
+    });
+    if (!ok) return;
     startTransition(async () => {
-      addOptimisticAction({ type: 'delete', id });
+      addOptimisticAction({ type: "delete", id });
       try {
         await deleteProject(id);
-        setFeedback({ message: "PROJECT_RECORD_ERASED", type: "success" });
+        toast.success("Project deleted");
       } catch (err) {
-        setFeedback({ 
-          message: "DELETION_FAILURE: " + (err instanceof Error ? err.message : "UNKNOWN"), 
-          type: "error" 
-        });
+        toast.error(
+          "DELETION_FAILURE: " +
+            (err instanceof Error ? err.message : "UNKNOWN"),
+        );
       }
     });
   };
 
-  const columns = [
-    { 
-      key: "title",
-      header: "PROJECT", 
-      render: (p: Project) => (
-        <div className="flex flex-col">
-          <span className="text-white font-black">{p.title}</span>
-          <span className="text-[9px] text-zinc-600 tracking-tighter uppercase line-clamp-1">{p.description || "NO_DESCRIPTION_PROVIDED"}</span>
-        </div>
-      ) 
-    },
-    { 
-      key: "lead",
-      header: "COMMAND_LEAD", 
-      render: (p: Project) => (
-        <div className="flex flex-col">
-          <span className="text-white font-black italic">{p.leadName.toUpperCase()}</span>
-          <span className="text-[9px] text-zinc-700 tracking-widest">{p.leadGithub ? `@${p.leadGithub}` : "NO_GITHUB"}</span>
-        </div>
-      ) 
-    },
-    { 
-      key: "status",
-      header: "STATUS", 
-      render: (p: Project) => (
-        <div className="flex items-center gap-4">
-          <div className={`px-2 py-0.5 text-[9px] font-black border ${
-            p.status === 'completed' ? 'bg-white text-black border-white' : 'bg-transparent text-zinc-500 border-zinc-800'
-          }`}>
-            {p.status.toUpperCase()}
+  const btn =
+    "retro border-2 px-3 py-1 text-[8px] transition-colors disabled:opacity-50";
+
+  const columns: PixelColumn<Project>[] = [
+    {
+      key: "cover",
+      header: "COVER",
+      render: (p) => {
+        // The pasted image, or null — the public card then renders its
+        // placeholder cartridge.
+        const cover = p.imageUrl;
+        return (
+          <div className="flex flex-col items-start gap-1.5">
+            <div className="aspect-[5/4] h-14 overflow-hidden border-2 border-white/15 bg-[#0d0d0d]">
+              {cover ? (
+                // biome-ignore lint/performance/noImgElement: arbitrary remote host — next/image would need per-host config
+                <img
+                  src={cover}
+                  alt=""
+                  loading="lazy"
+                  // Dead link: show the empty tile, not a broken-image glyph.
+                  onError={(e) => {
+                    e.currentTarget.style.visibility = "hidden";
+                  }}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span className="retro flex h-full items-center justify-center text-[8px] text-zinc-700">
+                  —
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => setCoverEdit(p)}
+              className={`${btn} border-white/25 text-zinc-300 hover:bg-white/10`}
+            >
+              IMAGE
+            </button>
           </div>
-          <span className="text-[10px] tabular-nums text-zinc-400">{p.progressPct}%</span>
+        );
+      },
+    },
+    {
+      key: "title",
+      header: "PROJECT",
+      render: (p) => (
+        <div className="flex max-w-[18rem] flex-col sm:max-w-[26rem]">
+          <span className="truncate text-white font-black">{p.title}</span>
+          <span className="text-[9px] text-zinc-600 tracking-tighter uppercase line-clamp-1 break-all">
+            {p.description || "NO DESCRIPTION"}
+          </span>
         </div>
-      ) 
+      ),
+    },
+    {
+      key: "lead",
+      header: "PROJECT LEAD",
+      render: (p) =>
+        p.source === "github" ? (
+          // Org imports have no member lead — name the source instead of an
+          // empty cell, and show the repo as the identifying detail.
+          <div className="flex flex-col">
+            <span className="text-white font-black">GITHUB IMPORT</span>
+            <span className="text-[9px] text-zinc-700 tracking-widest">
+              {p.githubRepoFullName ?? "—"}
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-col">
+            <span className="text-white font-black">
+              {p.leadName.toUpperCase()}
+            </span>
+            <span className="text-[9px] text-zinc-700 tracking-widest">
+              {p.leadGithub ? `@${p.leadGithub}` : "—"}
+            </span>
+          </div>
+        ),
+    },
+    {
+      key: "status",
+      header: "STATUS",
+      render: (p) => (
+        <div className="flex items-center gap-3">
+          <Select
+            value={p.status}
+            onValueChange={(v) => handleStatus(p.id, v as ProjectStatus)}
+            disabled={isPending}
+          >
+            <SelectTrigger
+              aria-label={`Set status for ${p.title}`}
+              className="min-w-[8.5rem] data-[size=default]:h-9"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="z-[200] dark">
+              {STATUS_OPTIONS.map((s) => (
+                <SelectItem
+                  key={s.value}
+                  value={s.value}
+                  className="text-[8px]"
+                >
+                  {s.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <ProgressInput
+            value={p.progressPct ?? 0}
+            disabled={isPending}
+            onCommit={(n) => handleProgress(p.id, n)}
+          />
+        </div>
+      ),
     },
     {
       key: "approval",
-      header: "PUBLISHED",
-      render: (p: Project) => (
-        <div className={`px-2 py-0.5 inline-block text-[9px] font-black border ${
-          p.isApproved ? 'bg-transparent text-emerald-400 border-emerald-900 uppercase' : 'bg-red-900/20 text-red-500 border-red-900 uppercase italic'
-        }`}>
-          {p.isApproved ? "LIVE" : "DRAFT"}
-        </div>
-      )
+      header: "REVIEW",
+      render: (p) => (
+        <span
+          className={`retro inline-block border-2 px-2 py-1 text-[8px] uppercase ${
+            p.reviewStatus === "approved"
+              ? "border-brand/30 text-brand-light"
+              : p.reviewStatus === "rejected"
+                ? "border-red-900 bg-red-900/20 italic text-red-500"
+                : "border-amber-500/40 text-amber-400"
+          }`}
+        >
+          {p.reviewStatus}
+        </span>
+      ),
     },
     {
       key: "actions",
       header: "ACTIONS",
-      render: (p: Project) => (
-        <div className="flex justify-end gap-2 text-right">
-          {!p.isApproved ? (
-            <TacticalButton
-              variant="primary"
-              size="sm"
-              prefix=""
+      align: "right",
+      render: (p) => (
+        <div className="flex justify-end gap-2">
+          {p.reviewStatus !== "approved" && (
+            <button
+              type="button"
               disabled={isPending}
-              onClick={() => handlePublishToggle(p.id, true)}
+              onClick={() => handleReview(p.id, "approve")}
+              className={`${btn} border-brand text-brand-light hover:bg-brand hover:text-black`}
             >
-              PUBLISH
-            </TacticalButton>
-          ) : (
-            <TacticalButton
-              variant="outline"
-              size="sm"
-              prefix=""
-              disabled={isPending}
-              onClick={() => handlePublishToggle(p.id, false)}
-            >
-              UNPUBLISH
-            </TacticalButton>
+              APPROVE
+            </button>
           )}
-          <TacticalButton
-            variant="danger"
-            size="sm"
-            prefix=""
+          {p.reviewStatus !== "rejected" && (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => handleReview(p.id, "reject")}
+              className={`${btn} border-red-500/40 text-red-400 hover:bg-red-500/10`}
+            >
+              REJECT
+            </button>
+          )}
+          <button
+            type="button"
             disabled={isPending}
             onClick={() => handleDelete(p.id)}
+            className={`${btn} border-red-500/40 text-red-400 hover:bg-red-500/10`}
           >
             DELETE
-          </TacticalButton>
+          </button>
         </div>
-      )
-    }
+      ),
+    },
   ];
 
   return (
     <>
-      <TacticalTable data={optimisticProjects} columns={columns} id="PRJ_REGISTRY_V2" />
-      <TacticalFeedback 
-        key={feedback?.message || "none"}
-        message={feedback?.message || null} 
-        type={feedback?.type || "success"} 
-        onClear={() => setFeedback(null)}
+      <PixelDataTable
+        data={optimisticProjects}
+        columns={columns}
+        empty="NO PROJECTS"
       />
+      {/* key remounts the dialog per project so its local URL input resets. */}
+      {coverEdit && (
+        <CoverImageDialog
+          key={coverEdit.id}
+          project={coverEdit}
+          busy={isPending}
+          onOpenChange={(open) => {
+            if (!open) setCoverEdit(null);
+          }}
+          onSave={(url) => handleImageSave(coverEdit.id, url)}
+        />
+      )}
+      {dialog}
     </>
   );
 }

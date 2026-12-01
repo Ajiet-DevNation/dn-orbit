@@ -1,50 +1,53 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { canManageEventRoster } from "@/lib/access";
 import { auth } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { recomputeLeaderboardAfterResponse } from "@/lib/leaderboard";
+import { attendanceSchema, parseBody } from "@/lib/validation";
 
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    // 1. Enforce Admin Security Clearance
+    const { id: eventId } = await params;
     const session = await auth();
-    if (session?.user?.role !== "admin") {
+
+    // Admins only. Attendance is the event-score numerator on the leaderboard,
+    // and any member can create an event — an organizer marking their own
+    // events (themselves, friends) attended would be a self-serve score boost.
+    // Organizers still see their roster and attendance on /my-events.
+    const access = await canManageEventRoster(eventId, session?.user);
+    if (!access.ok) {
+      return new NextResponse(
+        access.status === 404 ? "EVENT_NOT_FOUND" : "UNAUTHORIZED_ACCESS",
+        { status: access.status },
+      );
+    }
+    if (!access.isAdmin) {
       return new NextResponse("UNAUTHORIZED_ACCESS", { status: 403 });
     }
 
-    // 2. Await the dynamic route parameters (Next.js 15+ requirement)
-    const resolvedParams = await params;
-    const eventId = resolvedParams.id;
-
-    // 3. Extract the payload from the frontend
-    const body = await req.json();
-    const { userId, attended } = body;
-
-    if (!userId || typeof attended !== "boolean") {
+    const parsed = await parseBody(req, attendanceSchema);
+    if (!parsed.ok) {
       return new NextResponse("INVALID_PAYLOAD", { status: 400 });
     }
+    const { registrationId, attended } = parsed.data;
 
-    // 4. Update the operative's attendance status in the database
-    // We use updateMany here because we are querying by the composite of eventId + userId
-    const updatedRegistration = await db.registration.updateMany({
-      where: {
-        eventId: eventId,
-        userId: userId,
-      },
-      data: {
-        attended: attended,
-      },
+    // Scoped by eventId as well as registrationId so a caller authorized for
+    // one event cannot flip attendance on a registration belonging to another.
+    const updated = await db.registration.updateMany({
+      where: { id: registrationId, eventId },
+      data: { attended },
     });
 
-    if (updatedRegistration.count === 0) {
+    if (updated.count === 0) {
       return new NextResponse("REGISTRATION_NOT_FOUND", { status: 404 });
     }
+    // Attendance is the event-score numerator.
+    recomputeLeaderboardAfterResponse();
 
-    return NextResponse.json({
-      success: true,
-      message: "ATTENDANCE_STATUS_UPDATED",
-    });
+    return NextResponse.json({ success: true });
   } catch (error) {
     console.error("[EVENT_ATTENDANCE_POST]", error);
     return new NextResponse("INTERNAL_SERVER_ERROR", { status: 500 });

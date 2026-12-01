@@ -1,17 +1,13 @@
-import * as React from "react";
-
-import { type VariantProps, cva } from "class-variance-authority";
-
-import { cn } from "@/lib/utils";
-
+import { cva, type VariantProps } from "class-variance-authority";
+import type * as React from "react";
 import {
   Tabs as ShadcnTabs,
-  TabsContent as ShadcnTabsContent,
   TabsList as ShadcnTabsList,
   TabsTrigger as ShadcnTabsTrigger,
 } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
 
-export const tabsVariants = cva("", {
+const tabsVariants = cva("", {
   variants: {
     variant: {
       default: "bg-primary",
@@ -77,7 +73,7 @@ function TabsTrigger({
     <ShadcnTabsTrigger
       className={cn(
         "border-none data-[state=active]:bg-accent data-[state=active]:text-foreground text-muted-foreground rounded-none",
-        className
+        className,
       )}
       {...props}
     >
@@ -86,13 +82,6 @@ function TabsTrigger({
   );
 }
 
-function TabsContent({
-  className,
-  ...props
-}: React.ComponentProps<typeof ShadcnTabsContent>) {
-  return <ShadcnTabsContent className={cn("", className)} {...props} />;
-}
-
-export { Tabs, TabsList, TabsContent, TabsTrigger };
+export { Tabs, TabsList, TabsTrigger };
 
 export default Tabs;

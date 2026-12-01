@@ -1,10 +1,29 @@
 "use client";
 
-import React, { useTransition, useState } from "react";
-import { TacticalTable } from "@/components/ui/TacticalTable";
-import { TacticalButton } from "@/components/ui/TacticalButton";
-import { TacticalFeedback } from "@/components/ui/TacticalFeedback";
 import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
+import {
+  type PixelColumn,
+  PixelDataTable,
+} from "@/components/admin/PixelDataTable";
+import { Command, CommandInput } from "@/components/ui/8bit-command";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/8bit-select";
+import { toast } from "@/components/ui/8bit-toast";
+import { toTitleCase } from "@/lib/names";
+import {
+  canAccessAdmin,
+  canManageRoles,
+  ROLE_LABELS,
+  ROLES,
+  type Role,
+} from "@/lib/roles";
+import { errorMessage } from "@/lib/utils";
 
 interface Member {
   id: string;
@@ -19,21 +38,54 @@ interface Member {
 interface MemberTableProps {
   initialMembers: Member[];
   currentUserId: string;
+  currentUserRole: string;
 }
 
-export function MemberTable({ initialMembers, currentUserId }: MemberTableProps) {
+// Flatten a member into one lowercase haystack so a single query can match
+// across name, email, USN, role (raw + label), branch and year.
+function memberHaystack(m: Member): string {
+  return [
+    m.name,
+    m.email,
+    m.usn,
+    m.role,
+    ROLE_LABELS[m.role as Role] ?? m.role,
+    m.branch,
+    m.year != null ? `${m.year}y` : null,
+    m.branch && m.year != null ? `${m.branch} ${m.year}y` : null,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+export function MemberTable({
+  initialMembers,
+  currentUserId,
+  currentUserRole,
+}: MemberTableProps) {
   const [isPending, startTransition] = useTransition();
-  const [feedback, setFeedback] = useState<{ message: string; type: "success" | "error" } | null>(null);
+  const [query, setQuery] = useState("");
   const router = useRouter();
 
-  const handleRoleToggle = async (userId: string, currentRole: string) => {
-    const newRole = currentRole === "admin" ? "member" : "admin";
-    
-    if (userId === currentUserId && newRole === "member") {
-      setFeedback({ 
-        message: "SECURITY_BLOCK: YOU_CANNOT_REVOKE_YOUR_OWN_ADMIN_CLEARANCE", 
-        type: "error" 
-      });
+  // Only the President may change role tiers (server enforces this too).
+  const canEdit = canManageRoles(currentUserRole);
+
+  // Filter client-side: the full directory is already in memory, so each
+  // keystroke narrows it instantly without a round-trip. Whitespace-tolerant —
+  // every space-separated term must match somewhere in the row.
+  const filtered = useMemo(() => {
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (terms.length === 0) return initialMembers;
+    return initialMembers.filter((m) => {
+      const hay = memberHaystack(m);
+      return terms.every((t) => hay.includes(t));
+    });
+  }, [initialMembers, query]);
+
+  const handleRoleChange = async (userId: string, newRole: Role) => {
+    if (userId === currentUserId && newRole !== "president") {
+      toast.error("You cannot demote yourself from President");
       return;
     }
 
@@ -42,88 +94,123 @@ export function MemberTable({ initialMembers, currentUserId }: MemberTableProps)
         const res = await fetch(`/api/admin/members/${userId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ role: newRole })
+          body: JSON.stringify({ role: newRole }),
         });
-        if (!res.ok) throw new Error(await res.text());
-        
+        if (!res.ok) throw new Error(await errorMessage(res));
+
         router.refresh();
-        
-        setFeedback({ 
-          message: `CLEARANCE_${newRole === 'admin' ? 'GRANTED' : 'REVOKED'}: SYSTEM_REGISTRY_UPDATED`, 
-          type: "success" 
-        });
+        toast.success(`Role updated to ${ROLE_LABELS[newRole]}`);
       } catch (err) {
-        setFeedback({ 
-          message: "CLEARANCE_FAILURE: " + (err instanceof Error ? err.message : "UNKNOWN"), 
-          type: "error" 
-        });
+        toast.error(
+          `Role update failed: ${err instanceof Error ? err.message : "unknown"}`,
+        );
       }
     });
   };
 
-  const columns = [
-    { 
+  const columns: PixelColumn<Member>[] = [
+    {
       key: "name",
-      header: "NAME", 
-      render: (m: Member) => (
+      header: "NAME",
+      render: (m) => (
         <div className="flex flex-col">
-          <span className="text-white font-black">{m.name || "UNNAMED_NODE"}</span>
-          <span className="text-[9px] text-zinc-600 tracking-tighter">{m.email}</span>
+          <span className="text-white font-black">
+            {m.name ? toTitleCase(m.name) : "—"}
+          </span>
+          <span className="text-[9px] text-zinc-600 tracking-tighter">
+            {m.email}
+          </span>
         </div>
-      ) 
+      ),
     },
-    { 
+    {
       key: "usn",
-      header: "USN", 
-      render: (m: Member) => m.usn || "N_A" 
+      header: "USN",
+      render: (m) => <span className="text-white/70">{m.usn || "—"}</span>,
     },
-    { 
+    {
       key: "role",
-      header: "ROLE", 
-      render: (m: Member) => (
-        <div className={`px-2 py-0.5 inline-block text-[9px] font-black border transition-all duration-300 ${
-          m.role === 'admin' 
-            ? 'bg-white text-black border-white' 
-            : 'bg-transparent text-zinc-500 border-zinc-800'
-        }`}>
-          {m.role.toUpperCase()}
-        </div>
-      ) 
+      header: "ROLE",
+      render: (m) => (
+        <span
+          className={`retro inline-block border-2 px-2 py-1 text-[8px] ${
+            canAccessAdmin(m.role)
+              ? "border-brand bg-brand text-black"
+              : "border-white/10 text-zinc-500"
+          }`}
+        >
+          {(ROLE_LABELS[m.role as Role] ?? m.role).toUpperCase()}
+        </span>
+      ),
     },
-    { 
+    {
       key: "branch",
-      header: "BRANCH/YEAR", 
-      render: (m: Member) => m.branch ? `${m.branch} (${m.year}Y)` : "N/A" 
+      header: "BRANCH/YEAR",
+      render: (m) => (
+        <span className="text-white/70">
+          {m.branch ? `${m.branch} (${m.year}Y)` : "—"}
+        </span>
+      ),
     },
-    { 
+    {
       key: "actions",
-      header: "ACTIONS", 
-      render: (m: Member) => (
-        <div className="text-right">
-          <TacticalButton 
-            variant={m.role === 'admin' ? "danger" : "outline"} 
-            size="sm" 
-            prefix=""
-            disabled={isPending}
-            onClick={() => handleRoleToggle(m.id, m.role)}
-            className="font-black"
-          >
-            {m.role === 'admin' ? "REVOKE_ADMIN" : "GRANT_ADMIN"}
-          </TacticalButton>
+      header: "ACTIONS",
+      align: "right",
+      render: (m) => (
+        <div className="flex justify-end">
+          {canEdit ? (
+            <Select
+              value={m.role}
+              disabled={isPending}
+              onValueChange={(v) => handleRoleChange(m.id, v as Role)}
+            >
+              <SelectTrigger
+                aria-label={`Set role for ${m.name ?? m.id}`}
+                className="w-[190px] data-[size=default]:h-9"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="z-[200] dark">
+                {ROLES.map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {ROLE_LABELS[r]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <span className="retro text-[10px] text-zinc-600">LOCKED</span>
+          )}
         </div>
-      ) 
-    }
+      ),
+    },
   ];
 
   return (
-    <>
-      <TacticalTable data={initialMembers} columns={columns} id="MEM_DIR_ROOT" />
-      <TacticalFeedback 
-        key={feedback?.message || "none"}
-        message={feedback?.message || null} 
-        type={feedback?.type || "success"} 
-        onClear={() => setFeedback(null)}
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        <div className="max-w-sm px-1.5">
+          <Command shouldFilter={false} className="w-full border-white/10">
+            <CommandInput
+              value={query}
+              onValueChange={setQuery}
+              placeholder="SEARCH · NAME, USN, ROLE, BRANCH, YEAR…"
+              aria-label="Search members"
+              className="text-[10px] uppercase tracking-wider"
+            />
+          </Command>
+        </div>
+        <span className="retro px-1.5 text-[8px] tracking-widest text-zinc-600">
+          {filtered.length === initialMembers.length
+            ? `${initialMembers.length} MEMBERS`
+            : `${filtered.length} / ${initialMembers.length} MATCH`}
+        </span>
+      </div>
+      <PixelDataTable
+        data={filtered}
+        columns={columns}
+        empty={query ? "NO MATCHING MEMBERS" : "NO MEMBERS"}
       />
-    </>
+    </div>
   );
 }

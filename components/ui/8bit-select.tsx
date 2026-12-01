@@ -1,8 +1,10 @@
 import type * as SelectPrimitive from "@radix-ui/react-select";
-import { type VariantProps, cva } from "class-variance-authority";
-
-import { cn } from "@/lib/utils";
-
+import { cva, type VariantProps } from "class-variance-authority";
+import {
+  FIELD_FRAME,
+  FIELD_FRAME_SIDES,
+  FIELD_TEXT,
+} from "@/components/ui/8bit-input";
 import {
   Select as ShadcnSelect,
   SelectContent as ShadcnSelectContent,
@@ -15,9 +17,9 @@ import {
   SelectTrigger as ShadcnSelectTrigger,
   SelectValue as ShadcnSelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 
-
-export const inputVariants = cva("", {
+const inputVariants = cva("", {
   variants: {
     font: {
       normal: "",
@@ -25,7 +27,7 @@ export const inputVariants = cva("", {
     },
   },
   defaultVariants: {
-    font: "retro",
+    font: "normal",
   },
 });
 
@@ -55,10 +57,7 @@ function SelectValue({ ...props }: BitSelectValueProps) {
   const { font } = props;
 
   return (
-    <ShadcnSelectValue
-      className={cn(font !== "normal" && "retro")}
-      {...props}
-    />
+    <ShadcnSelectValue className={cn(font === "retro" && "retro")} {...props} />
   );
 }
 
@@ -74,22 +73,27 @@ function SelectTrigger({ children, ...props }: BitSelectTriggerProps) {
   return (
     <div
       className={cn(
-        "relative border-y-6 border-foreground dark:border-ring",
+        // w-full + min-w-0 so the trigger fills its column and can shrink,
+        // letting a long value truncate (line-clamp) instead of overflowing.
+        FIELD_FRAME,
+        "w-full",
         className,
-        font !== "normal" && "retro"
+        font === "retro" && "retro",
       )}
     >
       <ShadcnSelectTrigger
         {...props}
-        className={cn("rounded-none ring-0 w-full border-0", className)}
+        className={cn(
+          // min-w-0 on the value child lets line-clamp-1 truncate it.
+          "w-full min-w-0 rounded-none border-0 px-3.5 shadow-none ring-0 focus-visible:ring-0 data-[size=default]:h-11 *:data-[slot=select-value]:min-w-0",
+          FIELD_TEXT,
+          className,
+        )}
       >
         {children}
       </ShadcnSelectTrigger>
 
-      <div
-        className="absolute inset-0 border-x-6 -mx-1.5 border-foreground dark:border-ring pointer-events-none"
-        aria-hidden="true"
-      />
+      <div className={FIELD_FRAME_SIDES} aria-hidden="true" />
     </div>
   );
 }
@@ -110,9 +114,10 @@ function SelectContent({
   return (
     <ShadcnSelectContent
       className={cn(
-        font !== "normal" && "retro",
+        "font-mono",
+        font === "retro" && "retro",
         className,
-        "relative rounded-none border-4 border-foreground dark:border-ring -ml-1 mt-1"
+        "relative rounded-none border-4 border-foreground dark:border-ring -ml-1 mt-1",
       )}
       {...props}
     >
@@ -137,7 +142,7 @@ function SelectItem({
     <ShadcnSelectItem
       className={cn(
         className,
-        "rounded-none border-y-3 border-dashed border-ring/0 hover:border-foreground dark:hover:border-ring"
+        "rounded-none border-y-3 border-dashed border-ring/0 hover:border-foreground dark:hover:border-ring",
       )}
       {...props}
     >

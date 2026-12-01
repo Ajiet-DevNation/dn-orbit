@@ -1,0 +1,233 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button } from "@/components/ui/8bit-button";
+import { Input } from "@/components/ui/8bit-input";
+import { Label } from "@/components/ui/8bit-label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/8bit-select";
+import { Textarea } from "@/components/ui/8bit-textarea";
+import { toast } from "@/components/ui/8bit-toast";
+import { ImageCropUpload } from "@/components/ui/ImageCropUpload";
+import { PixelModal } from "@/components/ui/PixelModal";
+import { TechStackSelect } from "./TechStackSelect";
+
+// DB enum (prisma ProjectStatus) paired with the same friendly labels the admin
+// panel uses, so a member sees consistent wording. Values must stay in sync with
+// the enum and the /api/projects whitelist.
+type ProjectStatus = "planning" | "active" | "completed" | "stalled";
+const STATUS_OPTIONS: { value: ProjectStatus; label: string }[] = [
+  { value: "planning", label: "PLANNING" },
+  { value: "active", label: "BUILDING" },
+  { value: "completed", label: "COMPLETED" },
+  { value: "stalled", label: "STALLED" },
+];
+
+interface ProjectModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export function ProjectModal({ open, onOpenChange }: ProjectModalProps) {
+  const router = useRouter();
+
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [githubRepoUrl, setGithubRepoUrl] = useState("");
+  const [demoUrl, setDemoUrl] = useState("");
+  const [techStack, setTechStack] = useState<string[]>([]);
+  const [status, setStatus] = useState<ProjectStatus>("planning");
+  const [progressPct, setProgressPct] = useState("0");
+  const [saving, setSaving] = useState(false);
+
+  function reset() {
+    setTitle("");
+    setDescription("");
+    setImageUrl("");
+    setGithubRepoUrl("");
+    setDemoUrl("");
+    setTechStack([]);
+    setStatus("planning");
+    setProgressPct("0");
+  }
+
+  async function handleCreate() {
+    if (!title.trim()) {
+      toast.error("Title is required");
+      return;
+    }
+    if (!githubRepoUrl.trim()) {
+      toast.error("GitHub repo URL is required");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          description: description || null,
+          imageUrl: imageUrl || null,
+          githubRepoUrl: githubRepoUrl.trim(),
+          demoUrl: demoUrl.trim() || null,
+          techStack,
+          status,
+          progressPct: Math.max(
+            0,
+            Math.min(100, Math.round(Number(progressPct) || 0)),
+          ),
+          milestones: [],
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+
+      toast.success("Project submitted for review");
+      reset();
+      onOpenChange(false);
+      router.refresh();
+    } catch (err) {
+      toast.error(`${err instanceof Error ? err.message : "Failed"}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <PixelModal
+      open={open}
+      onOpenChange={onOpenChange}
+      title="NEW PROJECT"
+      size="lg"
+      footer={
+        <Button
+          className="w-full text-[10px]"
+          disabled={saving}
+          onClick={handleCreate}
+        >
+          {saving ? "SUBMITTING" : "SUBMIT FOR REVIEW"}
+        </Button>
+      }
+    >
+      <p className="retro mb-7 border-2 border-brand/40 bg-brand/[0.05] p-3 text-[10px] leading-relaxed text-muted-foreground">
+        Heads up — your project goes to an admin for review before it&apos;s
+        listed.
+      </p>
+
+      <div className="grid gap-5">
+        <div className="grid gap-2">
+          <Label htmlFor="pr-title">
+            TITLE <span className="text-brand-light">*</span>
+          </Label>
+          <Input
+            id="pr-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="ORBIT"
+          />
+        </div>
+
+        <div className="grid gap-2">
+          <Label htmlFor="pr-desc">DESCRIPTION</Label>
+          <Textarea
+            id="pr-desc"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="What does it do?"
+            rows={4}
+          />
+        </div>
+
+        <div className="grid gap-2">
+          <Label>COVER IMAGE (5:4)</Label>
+          <ImageCropUpload
+            aspect={5 / 4}
+            kind="project"
+            value={imageUrl}
+            onChange={setImageUrl}
+          />
+        </div>
+
+        <div className="grid gap-4">
+          <Label htmlFor="pr-repo">
+            GITHUB REPO URL <span className="text-brand-light">*</span>
+          </Label>
+          <Input
+            id="pr-repo"
+            type="url"
+            value={githubRepoUrl}
+            onChange={(e) => setGithubRepoUrl(e.target.value)}
+            placeholder="https://github.com/your/repo"
+          />
+        </div>
+
+        <div className="grid gap-4">
+          <Label htmlFor="pr-demo">DEMO LINK</Label>
+          <Input
+            id="pr-demo"
+            type="url"
+            value={demoUrl}
+            onChange={(e) => setDemoUrl(e.target.value)}
+            placeholder="https://your-demo.app  (optional)"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          <div className="grid gap-2">
+            <Label htmlFor="pj-status">STATUS</Label>
+            <Select
+              value={status}
+              onValueChange={(v) => setStatus(v as ProjectStatus)}
+            >
+              <SelectTrigger id="pj-status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="z-[200] dark">
+                {STATUS_OPTIONS.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="pr-progress">PROGRESS %</Label>
+            <Input
+              id="pr-progress"
+              type="number"
+              min={0}
+              max={100}
+              value={progressPct}
+              onChange={(e) => setProgressPct(e.target.value)}
+              onBlur={(e) =>
+                setProgressPct(
+                  String(
+                    Math.max(
+                      0,
+                      Math.min(100, Math.round(Number(e.target.value) || 0)),
+                    ),
+                  ),
+                )
+              }
+              placeholder="0"
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-6">
+          <Label className="gap-1">TECH STACK</Label>
+          <TechStackSelect value={techStack} onChange={setTechStack} />
+        </div>
+      </div>
+    </PixelModal>
+  );
+}
