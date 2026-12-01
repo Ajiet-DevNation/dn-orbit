@@ -20,6 +20,17 @@ export function regCookieName(eventId: string): string {
 /** Long enough to outlive any event's registration window. */
 export const REG_COOKIE_MAX_AGE_S = 180 * 24 * 60 * 60;
 
+/** Cookie attributes; `secure` from lib/cookies.ts usesSecureCookies. */
+export function regCookieOptions(secure: boolean) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure,
+    path: "/",
+    maxAge: REG_COOKIE_MAX_AGE_S,
+  };
+}
+
 /** Registration ids are UUIDs; anything else in the cookie is ignored. */
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

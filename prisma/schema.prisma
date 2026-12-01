@@ -250,11 +250,13 @@ model Event {
   teamConfig           Json?          @map("team_config")
   createdAt            DateTime       @default(now()) @map("created_at")
 
-  creator       User           @relation("EventCreator", fields: [createdBy], references: [id])
-  reviewedBy    User?          @relation("EventReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  registrations Registration[]
-  feedback      Feedback[]
-  teams         EventTeam[]
+  creator              User                  @relation("EventCreator", fields: [createdBy], references: [id])
+  reviewedBy           User?                 @relation("EventReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  registrations        Registration[]
+  feedback             Feedback[]
+  teams                EventTeam[]
+  /// Anonymous sign-ups awaiting email confirmation (lib/register.ts).
+  pendingRegistrations PendingRegistration[]
 
   @@index([createdBy])
   @@index([reviewStatus, isPublished, eventDate])
@@ -289,6 +291,32 @@ model Registration {
   @@index([userId])
   @@index([teamId])
   @@map("registrations")
+}
+
+// ─────────────────────────────────────────────
+// PENDING REGISTRATIONS (anonymous, awaiting email confirmation)
+// ─────────────────────────────────────────────
+
+/// An anonymous registration parked until the address owner opens the emailed
+/// link. Holds no seat and no email/USN: on confirmation it is checked and
+/// inserted as a Registration (lib/register.ts), so nothing that reads
+/// registrations ever sees an unconfirmed one.
+model PendingRegistration {
+  id        String   @id @default(uuid())
+  eventId   String   @map("event_id")
+  name      String
+  email     String
+  usn       String?
+  responses Json     @default("{}")
+  /// sha256 of the emailed token; the token itself is never stored.
+  tokenHash String   @unique @map("token_hash")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, email])
+  @@index([createdAt])
+  @@map("pending_registrations")
 }
 
 // ─────────────────────────────────────────────

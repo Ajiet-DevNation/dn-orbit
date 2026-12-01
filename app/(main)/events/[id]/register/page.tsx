@@ -10,6 +10,7 @@ import {
 } from "@/lib/event-format";
 import { registrationClosesAt } from "@/lib/event-order";
 import { type EventAudience, parseFormSchema } from "@/lib/forms";
+import { CONFIRM_NOTICES } from "@/lib/register";
 import {
   myRegistrationWhere,
   parseRegCookie,
@@ -41,10 +42,15 @@ export async function generateMetadata({
 
 export default async function RegisterPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ verify?: string }>;
 }) {
   const { id } = await params;
+  // Set by the email-confirmation action when it couldn't register.
+  const { verify } = await searchParams;
+  const notice = (verify && CONFIRM_NOTICES[verify]) || null;
   const event = await db.event.findUnique({
     where: { id },
     include: {
@@ -113,6 +119,7 @@ export default async function RegisterPage({
       eventId={event.id}
       title={event.title}
       eventType={event.eventType}
+      notice={notice}
       audience={audience}
       isMember={isMember}
       closed={closed}
