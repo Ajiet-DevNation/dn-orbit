@@ -92,6 +92,35 @@ describe("validateSubmission", () => {
     expect(r.errors.usn).toBeTruthy();
   });
 
+  test("CTF requires the exact uppercase USN structure", () => {
+    const validateCtfUsn = (usn: string) =>
+      validateSubmission({
+        audience: "college",
+        eventType: "CAPTURE_THE_FLAG",
+        schema: [],
+        input: { name: "A", email: "a@b.com", usn },
+      });
+
+    expect(validateCtfUsn("4JK24CS014").ok).toBe(true);
+    expect(validateCtfUsn("7AB31XY206").ok).toBe(true);
+    expect(validateCtfUsn("4jk24CS014")).toMatchObject({
+      ok: false,
+      errors: { usn: expect.stringContaining("uppercase") },
+    });
+    expect(validateCtfUsn("4JK24CS01A").ok).toBe(false);
+    expect(validateCtfUsn(" 4JK24CS014").ok).toBe(false);
+  });
+
+  test("other event types keep their existing USN pattern behavior", () => {
+    const r = validateSubmission({
+      audience: "college",
+      eventType: "WORKSHOP",
+      schema: [],
+      input: { name: "A", email: "a@b.com", usn: "4jk24CS014" },
+    });
+    expect(r.ok).toBe(true);
+  });
+
   test("college usn pattern enforced when provided", () => {
     const r = validateSubmission({
       audience: "college",

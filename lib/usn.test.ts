@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { AJIET_USN_REGEX, isAjietUsn } from "./usn";
+import {
+  AJIET_USN_REGEX,
+  isAjietUsn,
+  isValidUsnFormat,
+  USN_FORMAT_REGEX,
+} from "./usn";
 
 describe("isAjietUsn", () => {
   test("accepts a canonical AJIET USN", () => {
@@ -39,5 +44,25 @@ describe("isAjietUsn", () => {
 
   test("regex is exported for reuse", () => {
     expect(AJIET_USN_REGEX.test("4JK22CS069")).toBe(true);
+  });
+});
+
+describe("isValidUsnFormat", () => {
+  test("accepts uppercase USNs with varying digits and letters", () => {
+    expect(isValidUsnFormat("4JK24CS014")).toBe(true);
+    expect(isValidUsnFormat("7AB31XY206")).toBe(true);
+  });
+
+  test("rejects lowercase, mixed-case, and malformed USNs", () => {
+    expect(isValidUsnFormat("4jk24CS014")).toBe(false);
+    expect(isValidUsnFormat("4JK24cs014")).toBe(false);
+    expect(isValidUsnFormat("4JK2CS014")).toBe(false);
+    expect(isValidUsnFormat("4JK24CS01A")).toBe(false);
+    expect(isValidUsnFormat(" 4JK24CS014")).toBe(false);
+  });
+
+  test("exports the exact uppercase pattern for browser validation", () => {
+    expect(USN_FORMAT_REGEX.test("4JK24CS014")).toBe(true);
+    expect(USN_FORMAT_REGEX.test("4jk24CS014")).toBe(false);
   });
 });

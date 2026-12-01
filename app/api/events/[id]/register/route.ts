@@ -119,7 +119,13 @@ export async function POST(req: NextRequest, { params }: Params) {
       : body;
 
   const schema = parseFormSchema(event.formSchema);
-  const result = validateSubmission({ audience, isMember, schema, input });
+  const result = validateSubmission({
+    audience,
+    eventType: event.eventType,
+    isMember,
+    schema,
+    input,
+  });
   if (!result.ok) {
     return NextResponse.json(
       { error: "Validation failed", fields: result.errors },
