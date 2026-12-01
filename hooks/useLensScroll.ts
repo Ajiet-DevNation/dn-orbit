@@ -9,6 +9,7 @@ import {
   progressForCard,
   REVEAL_BLUR_PX,
   REVEAL_ZOOM,
+  snapCard,
   splitPin,
 } from "@/lib/lens-entrance";
 import { getLenis, smoothScrollTo } from "@/lib/smooth-scroll";
@@ -29,6 +30,10 @@ import { getLenis, smoothScrollTo } from "@/lib/smooth-scroll";
 const SMOOTH_TAU_MS = 140;
 const MAX_DT_MS = 50;
 const DONE_EPS = 0.0005;
+/** Scroll quiet this long counts as stopped, ms. */
+const SNAP_IDLE_MS = 160;
+/** Glide onto the nearest card when the row stopped between two, s. */
+const SNAP_SECONDS = 0.6;
 /** Giant title starts this share of the viewport width to the right — a full
  *  width, so it enters from entirely off-screen like oryzo's. */
 const GIANT_SLIDE_SHARE = 1;
@@ -247,12 +252,35 @@ export function useLensScroll({
 
     // Arrows, keys and thumb clicks scroll the page to that card, so the
     // scroll position stays the single source of truth for the row.
-    navigateRef.current = (index: number) => {
+    const scrollToCard = (index: number, seconds?: number) => {
       const r = section.getBoundingClientRect();
       const travel = r.height - window.innerHeight;
       smoothScrollTo(
         r.top + window.scrollY + progressForCard(index, count) * travel,
+        seconds,
       );
+    };
+    navigateRef.current = (index: number) => scrollToCard(index);
+
+    // Scroll that stops mid-glide left the row stuck between two cards; once
+    // it goes quiet, finish the glide onto the nearest one. A finger still on
+    // the screen is not "stopped".
+    let snapTimer = 0;
+    let touching = false;
+    const snapSoon = () => {
+      window.clearTimeout(snapTimer);
+      snapTimer = window.setTimeout(() => {
+        if (touching) return;
+        const k = snapCard(read(), count);
+        if (k !== null) scrollToCard(k, SNAP_SECONDS);
+      }, SNAP_IDLE_MS);
+    };
+    const onTouchStart = () => {
+      touching = true;
+    };
+    const onTouchEnd = () => {
+      touching = false;
+      if (near) snapSoon();
     };
 
     let current = read();
@@ -287,12 +315,15 @@ export function useLensScroll({
     // margin either way wakes one last settle, so it always rests clamped.
     let near = false;
     const onScroll = () => {
-      if (near) wake();
+      if (!near) return;
+      wake();
+      snapSoon();
     };
     const io = new IntersectionObserver(
       ([entry]) => {
         near = entry.isIntersecting;
         wake();
+        if (near) snapSoon();
       },
       { rootMargin: "50% 0px" },
     );
@@ -300,8 +331,15 @@ export function useLensScroll({
 
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize, { passive: true });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      window.clearTimeout(snapTimer);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
       io.disconnect();
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);

@@ -18,9 +18,12 @@ export function getLenis(): Lenis | null {
 const JUMP_SECONDS = 1.4;
 
 // glide to an element (honours scroll-margin-top) or a y position
-export function smoothScrollTo(target: HTMLElement | number): void {
+export function smoothScrollTo(
+  target: HTMLElement | number,
+  seconds = JUMP_SECONDS,
+): void {
   if (instance) {
-    instance.scrollTo(target, { duration: JUMP_SECONDS });
+    instance.scrollTo(target, { duration: seconds });
     return;
   }
   if (typeof target === "number") {
