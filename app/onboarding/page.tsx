@@ -4,10 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { submitOnboarding } from "@/app/actions/onboarding";
 import { useSession } from "next-auth/react";
+import {
+  isValidUsn,
+  USN_FORMAT_MESSAGE,
+  USN_HTML_PATTERN,
+} from "@/lib/usn";
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
-const USN_REGEX = /^[0-9][A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{3}$/i;
 const LC_REGEX = /^[a-zA-Z0-9_-]+$/;
 
 function validate(fields: {
@@ -19,7 +23,8 @@ function validate(fields: {
 }): Record<string, string> {
   const e: Record<string, string> = {};
   if (!fields.name.trim()) e.name = "REQUIRED";
-  if (!USN_REGEX.test(fields.usn)) e.usn = "FORMAT: 4AL22CS001";
+  if (!fields.usn) e.usn = "REQUIRED";
+  else if (!isValidUsn(fields.usn)) e.usn = USN_FORMAT_MESSAGE;
   if (!fields.branch) e.branch = "REQUIRED";
   if (!fields.year) e.year = "REQUIRED";
   if (fields.lcUsername && !LC_REGEX.test(fields.lcUsername))
@@ -186,14 +191,31 @@ export default function OnboardingPage() {
                   <label htmlFor="usn" className={labelClass}>USN</label>
                   <input
                     id="usn"
-                    className={`${fieldErrors.usn ? inputErrorClass : inputClass} uppercase`}
-                    placeholder="4AL22CS001"
+                    className={fieldErrors.usn ? inputErrorClass : inputClass}
+                    placeholder="4JK24CS014"
+                    pattern={USN_HTML_PATTERN}
+                    title={USN_FORMAT_MESSAGE}
+                    maxLength={10}
+                    aria-invalid={Boolean(fieldErrors.usn)}
+                    aria-describedby={fieldErrors.usn ? "usn-error" : undefined}
                     value={usn}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                      setUsn(e.target.value.toUpperCase())
-                    }
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                      const value = e.target.value;
+                      setUsn(value);
+                      setFieldErrors((previous) => ({
+                        ...previous,
+                        usn:
+                          value && !isValidUsn(value)
+                            ? USN_FORMAT_MESSAGE
+                            : "",
+                      }));
+                    }}
                   />
-                  {fieldErrors.usn && <p className={errorClass}>{fieldErrors.usn}</p>}
+                  {fieldErrors.usn && (
+                    <p id="usn-error" className={errorClass} role="alert">
+                      {fieldErrors.usn}
+                    </p>
+                  )}
                 </div>
               </div>
 

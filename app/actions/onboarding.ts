@@ -5,10 +5,11 @@ import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
+import { USN_FORMAT_MESSAGE, USN_REGEX } from "@/lib/usn";
 
 const onboardingSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
-  usn: z.string().min(5, "USN must be valid"),
+  usn: z.string().regex(USN_REGEX, USN_FORMAT_MESSAGE),
   branch: z.string().min(2, "Branch is required"),
   year: z.coerce.number().min(1).max(5),
   lc_username: z

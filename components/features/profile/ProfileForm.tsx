@@ -6,6 +6,11 @@ import { updateProfile } from "@/app/actions/profile";
 import { useSession } from "next-auth/react";
 import { TacticalCard } from "@/components/ui/TacticalCard";
 import { Loader2 } from "lucide-react";
+import {
+  isValidUsn,
+  USN_FORMAT_MESSAGE,
+  USN_HTML_PATTERN,
+} from "@/lib/usn";
 
 type UserProfileProps = {
   initialData: {
@@ -25,6 +30,10 @@ export function ProfileForm({ initialData }: UserProfileProps) {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<boolean>(false);
   const [isPending, setIsPending] = useState(false);
+  const [usn, setUsn] = useState(initialData.usn || "");
+  const [usnError, setUsnError] = useState<string | null>(() =>
+    initialData.usn && !isValidUsn(initialData.usn) ? USN_FORMAT_MESSAGE : null,
+  );
 
   async function handleSubmit(formData: FormData) {
     setError(null);
@@ -92,10 +101,35 @@ export function ProfileForm({ initialData }: UserProfileProps) {
             </label>
             <input
               name="usn"
-              defaultValue={initialData.usn || ""}
+              value={usn}
               required
-              className="w-full bg-zinc-950 border border-zinc-800 p-3 text-sm text-white focus:outline-none focus:border-white transition-colors"
+              pattern={USN_HTML_PATTERN}
+              title={USN_FORMAT_MESSAGE}
+              maxLength={10}
+              aria-invalid={Boolean(usnError)}
+              aria-describedby={usnError ? "profile-usn-error" : undefined}
+              onChange={(event) => {
+                const value = event.target.value;
+                setUsn(value);
+                setUsnError(
+                  value && !isValidUsn(value) ? USN_FORMAT_MESSAGE : null,
+                );
+              }}
+              className={`w-full bg-zinc-950 border p-3 text-sm text-white focus:outline-none transition-colors ${
+                usnError
+                  ? "border-red-900 focus:border-red-500"
+                  : "border-zinc-800 focus:border-white"
+              }`}
             />
+            {usnError && (
+              <p
+                id="profile-usn-error"
+                className="text-[10px] text-red-500 font-black tracking-wider uppercase"
+                role="alert"
+              >
+                {usnError}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">

@@ -11,6 +11,11 @@ import { Button } from "@/components/ui/8bit-button";
 import { Input } from "@/components/ui/8bit/input";
 import { Label } from "@/components/ui/8bit/label";
 import {
+  isValidUsn,
+  USN_FORMAT_MESSAGE,
+  USN_HTML_PATTERN,
+} from "@/lib/usn";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -71,6 +76,9 @@ export function ProfileModal({
 
   const [name, setName] = useState(profile.name);
   const [usn, setUsn] = useState(profile.usn);
+  const [usnError, setUsnError] = useState<string | null>(() =>
+    profile.usn && !isValidUsn(profile.usn) ? USN_FORMAT_MESSAGE : null,
+  );
   const [branch, setBranch] = useState(profile.branch);
   const [year, setYear] = useState(profile.year ? String(profile.year) : "");
   const [lcUsername, setLcUsername] = useState(profile.lcUsername);
@@ -88,6 +96,12 @@ export function ProfileModal({
     .toUpperCase();
 
   async function handleSave() {
+    if (!isValidUsn(usn)) {
+      setUsnError(USN_FORMAT_MESSAGE);
+      notify("error", `✗ ${USN_FORMAT_MESSAGE}`);
+      return;
+    }
+
     setSaving(true);
     const fd = new FormData();
     fd.set("name", name);
@@ -181,8 +195,30 @@ export function ProfileModal({
                   <Input
                     id="pm-usn"
                     value={usn}
-                    onChange={(e) => setUsn(e.target.value)}
+                    pattern={USN_HTML_PATTERN}
+                    title={USN_FORMAT_MESSAGE}
+                    maxLength={10}
+                    aria-invalid={Boolean(usnError)}
+                    aria-describedby={usnError ? "pm-usn-error" : undefined}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setUsn(value);
+                      setUsnError(
+                        value && !isValidUsn(value)
+                          ? USN_FORMAT_MESSAGE
+                          : null,
+                      );
+                    }}
                   />
+                  {usnError && (
+                    <p
+                      id="pm-usn-error"
+                      className="text-[10px] tracking-wider text-red-500"
+                      role="alert"
+                    >
+                      {USN_FORMAT_MESSAGE}
+                    </p>
+                  )}
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="pm-lc" className="text-[10px]">
