@@ -81,24 +81,9 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // One open application per person. A rejected applicant may apply again in a
-  // later drive, so only pending rows block.
-  const existing = await db.recruitmentApplication.findFirst({
-    where: {
-      status: "pending",
-      OR: [{ usn: data.usn }, { email: data.email }],
-    },
-    select: { id: true },
-  });
-  if (existing) {
-    return NextResponse.json(
-      { error: "You already have an application under review" },
-      { status: 409 },
-    );
-  }
-
   // Counted only once an application passed every check, so typos don't
-  // burn the day's allowance. Per IP first, so one blocked IP can't eat the
+  // burn the day's allowance, and before the duplicate check so it can't be
+  // probed in bulk. Per IP first, so one blocked IP can't eat the
   // global cap.
   const perIp = await rateLimitDb(
     rateLimitKey(req, "recruitment-apply-day"),
@@ -120,6 +105,19 @@ export async function POST(req: NextRequest) {
       },
     );
   }
+
+  // One open application per person. A rejected applicant may apply again in a
+  // later drive, so only pending rows block. A duplicate gets the same answer
+  // as a fresh application: a stranger typing someone's USN or email must not
+  // learn whether that person applied.
+  const existing = await db.recruitmentApplication.findFirst({
+    where: {
+      status: "pending",
+      OR: [{ usn: data.usn }, { email: data.email }],
+    },
+    select: { id: true },
+  });
+  if (existing) return received();
 
   // Random name → no path traversal, no collisions, nothing personal in it.
   const cvPath = cvBytes ? `${randomUUID()}.pdf` : null;
@@ -169,10 +167,7 @@ export async function POST(req: NextRequest) {
   if (!created) {
     if (cvPath)
       await getSupabaseAdmin().storage.from(CV_BUCKET).remove([cvPath]);
-    return NextResponse.json(
-      { error: "You already have an application under review" },
-      { status: 409 },
-    );
+    return received();
   }
 
   void logAudit({
@@ -181,5 +176,10 @@ export async function POST(req: NextRequest) {
     summary: `${data.name} (${data.usn}) applied to join`,
   });
 
-  return NextResponse.json({ id: created.id }, { status: 201 });
+  return received();
+}
+
+// same reply for a new application and a duplicate (see the check above)
+function received() {
+  return NextResponse.json({ received: true }, { status: 201 });
 }
