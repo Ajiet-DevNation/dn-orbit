@@ -43,6 +43,19 @@ export default async function AdminMembersPage() {
     }),
   ]);
 
+  // Who actually holds each bound invite, so an admin can spot one claimed by
+  // the wrong GitHub account (a renamed or freed username) and remove it.
+  const boundIds = allowlist.flatMap((a) => (a.githubId ? [a.githubId] : []));
+  const holders = new Map(
+    (boundIds.length > 0
+      ? await db.user.findMany({
+          where: { githubId: { in: boundIds } },
+          select: { githubId: true, githubUsername: true, name: true },
+        })
+      : []
+    ).map((u) => [u.githubId, u]),
+  );
+
   const countWhere = (
     match: (role: (typeof roleCounts)[number]["role"]) => boolean,
   ) => roleCounts.reduce((n, c) => (match(c.role) ? n + c._count : n), 0);
@@ -97,6 +110,8 @@ export default async function AdminMembersPage() {
           note: a.note,
           grantRole: a.grantRole,
           createdAt: a.createdAt.toISOString(),
+          githubId: a.githubId,
+          holder: (a.githubId && holders.get(a.githubId)) || null,
         }))}
       />
     </div>
