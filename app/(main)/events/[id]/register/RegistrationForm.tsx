@@ -42,6 +42,7 @@ export function RegistrationForm({
   eventId,
   title,
   eventType,
+  notice,
   audience,
   isMember,
   closed,
@@ -59,6 +60,8 @@ export function RegistrationForm({
   eventId: string;
   title: string;
   eventType: string | null;
+  /** Why an email confirmation didn't register (lib/register.ts). */
+  notice: string | null;
   audience: EventAudience;
   isMember: boolean;
   closed: boolean;
@@ -100,6 +103,8 @@ export function RegistrationForm({
     });
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  // Anonymous sign-up saved as pending: the address it was emailed to.
+  const [checkEmail, setCheckEmail] = useState<string | null>(null);
   // Team events take two saves: step 1 registers the person, step 2 puts them
   // in a team. Once step 1 is saved (now, or on an earlier visit) this holds
   // who registered, and the page shows step 2.
@@ -144,6 +149,21 @@ export function RegistrationForm({
     return (
       <Shell title={title} meta={meta}>
         <AlreadyRegistered registration={existing} team={team} />
+      </Shell>
+    );
+  }
+
+  if (checkEmail) {
+    return (
+      <Shell title={title} meta={meta}>
+        <Card className="w-full items-center gap-4 border-brand/30 p-10 text-center">
+          <PixelCheck className="text-4xl text-brand-light" />
+          <p className="retro text-sm text-white">CHECK YOUR EMAIL</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            We sent a confirmation link to {checkEmail}. Open it within 24 hours
+            to save your spot. Your seat isn&apos;t held until you confirm.
+          </p>
+        </Card>
       </Shell>
     );
   }
@@ -218,6 +238,11 @@ export function RegistrationForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, usn, responses }),
       });
+      // Anonymous: parked until the emailed link is confirmed.
+      if (res.status === 202) {
+        setCheckEmail(email);
+        return;
+      }
       if (res.status === 201) {
         if (team) {
           const v = team.matchFieldId ? responses[team.matchFieldId] : null;
@@ -290,6 +315,14 @@ export function RegistrationForm({
   return (
     <Shell title={title} meta={meta}>
       <form onSubmit={submit} noValidate className="flex w-full flex-col gap-5">
+        {notice && step === "details" && (
+          <p
+            role="alert"
+            className="border-2 border-red-500/40 bg-red-500/[0.06] p-3 text-xs leading-relaxed text-red-300"
+          >
+            {notice}
+          </p>
+        )}
         {team && (
           <div className="flex flex-col gap-2">
             <p

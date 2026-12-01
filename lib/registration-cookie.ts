@@ -6,7 +6,9 @@
 //
 // The value is the registration's random UUID, so it can't be guessed, and the
 // cookie is httpOnly, so page scripts can't read it. It only ever reveals the
-// holder's own registration. Shortcut: tied to one browser; a registrant on
+// holder's own registration. Because the id IS the credential, it must reach
+// no one but the registrant and admins: organizers' rosters get row keys
+// instead (app/(main)/my-events/page.tsx). Shortcut: tied to one browser; a registrant on
 // another device registers fresh (blocked as a duplicate email/USN) — an
 // email-link lookup is the upgrade if that becomes a real complaint.
 
@@ -17,6 +19,17 @@ export function regCookieName(eventId: string): string {
 
 /** Long enough to outlive any event's registration window. */
 export const REG_COOKIE_MAX_AGE_S = 180 * 24 * 60 * 60;
+
+/** Cookie attributes; `secure` from lib/cookies.ts usesSecureCookies. */
+export function regCookieOptions(secure: boolean) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure,
+    path: "/",
+    maxAge: REG_COOKIE_MAX_AGE_S,
+  };
+}
 
 /** Registration ids are UUIDs; anything else in the cookie is ignored. */
 const UUID_RE =

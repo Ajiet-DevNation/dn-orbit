@@ -180,7 +180,10 @@ const nextAuth = NextAuth({
           lcUsername: null,
         };
       },
-      allowDangerousEmailAccountLinking: true,
+      // No allowDangerousEmailAccountLinking: GitHub is the only provider, so
+      // linking by email has no legitimate use, and Auth.js picks the GitHub
+      // email without checking it is verified. A matching email would have
+      // attached a stranger's GitHub account to an existing member.
     }),
   ],
   callbacks: {
