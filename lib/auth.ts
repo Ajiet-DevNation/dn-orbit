@@ -47,9 +47,10 @@ const baseAdapter = PrismaAdapter(db) as Adapter;
 // source of truth, managed from the admin panel.
 
 // How long a JWT may keep a cached role/status before the next session access
-// re-reads it from the DB. Bounds "stale role" to this window after an admin
-// changes someone's tier, without a DB hit on every request.
-const ROLE_SYNC_MS = 30_000;
+// re-reads it from the DB. Zero: every server-side session read re-checks, so
+// a demoted or rejected admin loses access on their very next request. Cost
+// is one primary-key lookup per request (auth() is memoised per render).
+const ROLE_SYNC_MS = 0;
 
 // The invite this GitHub account may use, or null when it isn't invited. An
 // invite already bound to another account id never matches (lib/allowlist.ts),
@@ -264,7 +265,7 @@ const nextAuth = NextAuth({
         // in proxy.ts without ever saving a profile. The DB is the only source.
         const lastSynced = (token.roleSyncedAt as number | undefined) ?? 0;
         const force = trigger === "update";
-        if (force || Date.now() - lastSynced > ROLE_SYNC_MS) {
+        if (force || Date.now() - lastSynced >= ROLE_SYNC_MS) {
           const fresh = await db.user.findUnique({
             where: { id: token.id as string },
             select: {
