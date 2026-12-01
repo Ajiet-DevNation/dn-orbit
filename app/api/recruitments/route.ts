@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { logAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { rateLimitDb } from "@/lib/rate-limit-db";
 import {
   CV_MAX_BYTES,
   fieldErrors,
@@ -18,6 +19,13 @@ import { CV_BUCKET, getSupabaseAdmin } from "@/lib/supabase";
 // Multipart: `data` is the application as JSON, `cv` an optional PDF. The CV
 // rides in the same request (no separate public upload endpoint), so a file is
 // only ever stored for an application that passed every check below.
+// Shared across every server instance (lib/rate-limit-db.ts), so the form
+// can't be looped to fill storage. A campus drive on one Wi-Fi IP may need a
+// higher per-IP number.
+const APPLY_PER_IP_PER_DAY = 3;
+const APPLY_PER_DAY = 100;
+const DAY_MS = 24 * 60 * 60_000;
+
 export async function POST(req: NextRequest) {
   // Anonymous form (applicants needn't have an account), keyed by IP. The
   // ceiling allows a recruitment drive on campus Wi-Fi, where everyone shares
@@ -86,6 +94,30 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: "You already have an application under review" },
       { status: 409 },
+    );
+  }
+
+  // Counted only once an application passed every check, so typos don't
+  // burn the day's allowance. Per IP first, so one blocked IP can't eat the
+  // global cap.
+  const perIp = await rateLimitDb(
+    rateLimitKey(req, "recruitment-apply-day"),
+    APPLY_PER_IP_PER_DAY,
+    DAY_MS,
+  );
+  if (!perIp.ok) return tooManyRequests(perIp);
+  const overall = await rateLimitDb(
+    "recruitment-apply-day:all",
+    APPLY_PER_DAY,
+    DAY_MS,
+  );
+  if (!overall.ok) {
+    return NextResponse.json(
+      { error: "We've had too many applications today. Try again tomorrow." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(overall.retryAfterSeconds) },
+      },
     );
   }
 

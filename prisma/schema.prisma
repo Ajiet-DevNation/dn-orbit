@@ -563,3 +563,15 @@ model RecruitmentApplication {
   @@index([status, createdAt])
   @@map("recruitment_applications")
 }
+
+/// Fixed-window counters shared by every server instance, for the anonymous
+/// endpoints an in-memory limit can't hold (lib/rate-limit-db.ts). Keys are
+/// SHA-256 hashes, so no raw IP or email is stored.
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime @map("reset_at")
+
+  @@index([resetAt])
+  @@map("rate_limits")
+}

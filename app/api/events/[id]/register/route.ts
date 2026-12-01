@@ -13,6 +13,7 @@ import {
 } from "@/lib/forms";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { rateLimitDb } from "@/lib/rate-limit-db";
 import { REG_COOKIE_MAX_AGE_S, regCookieName } from "@/lib/registration-cookie";
 import { parseTeamConfig } from "@/lib/teams";
 import { parseBody, registrationBodySchema } from "@/lib/validation";
@@ -27,6 +28,8 @@ type Outcome =
       error: string;
       fields?: Record<string, string>;
     };
+
+const ANON_REGISTRATIONS_PER_IP_PER_HOUR = 60;
 
 export async function POST(req: NextRequest, { params }: Params) {
   const { id: eventId } = await params;
@@ -131,6 +134,18 @@ export async function POST(req: NextRequest, { params }: Params) {
       { error: "Validation failed", fields: result.errors },
       { status: 422 },
     );
+  }
+
+  // The in-memory limit above resets on every new serverless instance; this
+  // one is shared, so a script can't fill a public event's seats with fakes.
+  // Counted only for valid sign-ups. A class on one Wi-Fi IP still fits.
+  if (!session) {
+    const hourly = await rateLimitDb(
+      rateLimitKey(req, "event-register-hour"),
+      ANON_REGISTRATIONS_PER_IP_PER_HOUR,
+      60 * 60_000,
+    );
+    if (!hourly.ok) return tooManyRequests(hourly);
   }
 
   // Team events: this is step 1 only (the registrant's details). Picking a
