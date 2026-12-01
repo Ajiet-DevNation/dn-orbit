@@ -38,7 +38,11 @@ export function FieldCard({
         </p>
       )}
       {children}
-      {error && <p className={FIELD_ERROR}>{error}</p>}
+      {error && (
+        <p className={FIELD_ERROR} role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
