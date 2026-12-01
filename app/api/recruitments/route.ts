@@ -173,7 +173,7 @@ export async function POST(req: NextRequest) {
   void logAudit({
     action: "recruitment.apply",
     actorName: data.name,
-    summary: `${data.name} (${data.usn}) applied to join`,
+    summary: `${data.name} applied to join`,
   });
 
   return received();
