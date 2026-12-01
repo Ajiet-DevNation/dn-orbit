@@ -50,6 +50,8 @@ export interface LcProfilePreview {
   avatar: string | null;
   ranking: number | null;
   totalSolved: number;
+  /** Public "About me"; carries the ownership code (lib/lc-verify.ts). */
+  aboutMe: string | null;
 }
 
 const profileQuery = `
@@ -60,6 +62,7 @@ const profileQuery = `
         realName
         userAvatar
         ranking
+        aboutMe
       }
       submitStats {
         acSubmissionNum {
@@ -116,6 +119,7 @@ export async function fetchLeetCodeProfile(
     avatar: matchedUser.profile?.userAvatar || null,
     ranking: matchedUser.profile?.ranking || null,
     totalSolved: all ? all.count : 0,
+    aboutMe: matchedUser.profile?.aboutMe ?? null,
   };
 }
 

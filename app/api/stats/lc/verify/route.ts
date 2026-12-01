@@ -7,6 +7,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { fetchLeetCodeProfile } from "@/lib/lc-fetcher";
+import { aboutMeHasCode, lcVerifyCode } from "@/lib/lc-verify";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
 import { jsonObjectSchema, parseBody } from "@/lib/validation";
 
@@ -44,7 +45,14 @@ export async function POST(req: NextRequest) {
 
   try {
     const profile = await fetchLeetCodeProfile(username);
-    return NextResponse.json({ data: profile });
+    // The member's ownership code, and whether this profile already shows it.
+    // Saving a new handle requires it (lib/lc-verify.ts).
+    const code = lcVerifyCode(session.user.id);
+    return NextResponse.json({
+      data: profile,
+      code,
+      owned: aboutMeHasCode(profile.aboutMe, code),
+    });
   } catch {
     // fetchLeetCodeProfile throws "User not found" for unknown handles; surface a
     // single friendly message rather than leaking upstream error shapes.

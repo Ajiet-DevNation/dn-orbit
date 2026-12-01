@@ -12,10 +12,8 @@ export async function isApproved(userId: string): Promise<boolean> {
   return u?.status === "approved";
 }
 
-/** Is this LeetCode handle already linked to another member? LeetCode has no
- *  OAuth, so without this anyone could claim a top solver's handle and their
- *  leaderboard score. Shortcut: first come, first served, not proof of
- *  ownership; a bio-token check would be the upgrade. */
+/** Is this LeetCode handle already linked to another member? One handle, one
+ *  member. Ownership itself is proved separately (lib/lc-verify.ts). */
 export async function lcHandleTaken(
   handle: string,
   userId: string,

@@ -32,6 +32,9 @@ interface LeetCodeConnectProps {
  * before saving — invalid or mistyped handles never resolve, so they can't be
  * saved by accident. On a successful match the stored value is normalised to the
  * canonical handle LeetCode returns.
+ *
+ * Ownership: saving a new handle needs the member's code in that profile's
+ * About me (lib/lc-verify.ts). CONNECT shows the code, or that it was found.
  */
 export function LeetCodeConnect({
   id,
@@ -43,6 +46,10 @@ export function LeetCodeConnect({
 }: LeetCodeConnectProps) {
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState<LcPreview | null>(null);
+  const [ownership, setOwnership] = useState<{
+    code: string;
+    owned: boolean;
+  } | null>(null);
 
   async function connect() {
     const username = value.trim();
@@ -62,11 +69,15 @@ export function LeetCodeConnect({
 
       const data = body.data as LcPreview;
       setPreview(data);
+      setOwnership({ code: body.code, owned: !!body.owned });
       // Store the canonical handle LeetCode reports (fixes casing differences).
       if (data.username && data.username !== value) onChange(data.username);
-      toast.success(`Connected as ${data.username}`);
+      if (body.owned) toast.success(`Verified ${data.username}`);
+      else
+        toast.warning(`Found ${data.username}. Prove it's yours to save it.`);
     } catch (err) {
       setPreview(null);
+      setOwnership(null);
       toast.error(
         `${err instanceof Error ? err.message : "Verification failed"}`,
       );
@@ -85,7 +96,11 @@ export function LeetCodeConnect({
           disabled={disabled || loading}
           onChange={(e) => {
             onChange(e.target.value);
-            if (preview) setPreview(null); // edits invalidate the confirmation
+            // edits invalidate the confirmation
+            if (preview) {
+              setPreview(null);
+              setOwnership(null);
+            }
           }}
           aria-invalid={invalid}
           className="flex-1"
@@ -136,6 +151,24 @@ export function LeetCodeConnect({
           </div>
         </div>
       )}
+
+      {preview &&
+        ownership &&
+        (ownership.owned ? (
+          <p className="retro text-[8px] tracking-widest text-brand-light">
+            <PixelCheck className="mr-1.5" />
+            OWNERSHIP VERIFIED
+          </p>
+        ) : (
+          <p className="border-2 border-white/10 p-3 text-xs leading-relaxed text-muted-foreground">
+            To prove this account is yours, add{" "}
+            <code className="select-all text-brand-light">
+              {ownership.code}
+            </code>{" "}
+            to its LeetCode profile&apos;s About me, then press CONNECT again.
+            You can remove it after saving.
+          </p>
+        ))}
     </div>
   );
 }
