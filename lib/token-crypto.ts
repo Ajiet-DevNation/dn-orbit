@@ -43,6 +43,13 @@ export function encryptToken(
   if (!plain || isEncryptedToken(plain)) return plain;
   const key = encryptionKey();
   if (!key) {
+    // next.config.ts already fails a production build without the key; this
+    // guards a key removed after deploy.
+    if (process.env.VERCEL_ENV === "production") {
+      throw new Error(
+        "TOKEN_ENCRYPTION_KEY is not set: refusing to store a GitHub token unencrypted",
+      );
+    }
     warnMissingKey();
     return plain;
   }

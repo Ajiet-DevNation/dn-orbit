@@ -36,6 +36,18 @@ const securityHeaders = [
   },
 ];
 
+// Members' GitHub tokens carry `repo` scope and must never be stored in plain
+// text. Fail the production build when the key is missing or malformed, so the
+// deploy stops and the live site keeps running the previous one.
+if (process.env.VERCEL_ENV === "production") {
+  const key = process.env.TOKEN_ENCRYPTION_KEY;
+  if (!key || Buffer.from(key, "base64").length !== 32) {
+    throw new Error(
+      "TOKEN_ENCRYPTION_KEY must be 32 random bytes, base64, in production (openssl rand -base64 32)",
+    );
+  }
+}
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
