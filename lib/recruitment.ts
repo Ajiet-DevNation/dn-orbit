@@ -63,7 +63,9 @@ const PHONE_RE = /^\+?\d{10,15}$/;
 const optional = (schema: z.ZodTypeAny) =>
   z
     .union([z.literal(""), z.null(), z.undefined(), schema])
-    .transform((v) => (v ? (v as string) : undefined));
+    .transform((v) => (v ? (v as string) : undefined))
+    // zod 4 no longer treats a union with undefined as an optional key
+    .optional();
 
 export const recruitmentApplicationSchema = z
   .object({
