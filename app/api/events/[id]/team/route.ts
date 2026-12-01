@@ -15,7 +15,7 @@ import { parseFormSchema } from "@/lib/forms";
 import { SITE_URL, sendMail } from "@/lib/mail";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
-import { rateLimitDb } from "@/lib/rate-limit-db";
+import { mailAllowed } from "@/lib/rate-limit-db";
 import {
   myRegistrationWhere,
   parseRegCookie,
@@ -200,11 +200,6 @@ async function assignTeam(
   };
 }
 
-// Gmail allows about 500 recipients a day; keep headroom for recruitment mail.
-const MAILS_PER_DAY = 300;
-const MAILS_PER_INBOX_PER_DAY = 5;
-const DAY_MS = 24 * 60 * 60_000;
-
 export async function POST(req: NextRequest, { params }: Params) {
   const { id: eventId } = await params;
 
@@ -338,18 +333,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   // After the response: the team is saved either way, and a slow mail API
   // shouldn't hold the spinner. sendMail never throws.
   after(async () => {
-    // Public events take any address, so cap mail per inbox and per day: the
-    // club's Gmail must not become a way to spam someone or burn its quota.
     try {
-      const inbox = await rateLimitDb(
-        `team-mail:to:${registration.email.toLowerCase()}`,
-        MAILS_PER_INBOX_PER_DAY,
-        DAY_MS,
-      );
-      const overall = inbox.ok
-        ? await rateLimitDb("team-mail:all", MAILS_PER_DAY, DAY_MS)
-        : inbox;
-      if (!overall.ok) {
+      if (!(await mailAllowed(registration.email)).ok) {
         console.error("Team mail skipped: daily mail cap reached");
         return;
       }

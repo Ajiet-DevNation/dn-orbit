@@ -43,3 +43,21 @@ export async function rateLimitDb(
     retryAfterSeconds: Math.max(1, Math.ceil((until - Date.now()) / 1000)),
   };
 }
+
+// Gmail allows about 500 recipients a day; keep headroom for recruitment mail.
+const MAILS_PER_DAY = 300;
+const MAILS_PER_INBOX_PER_DAY = 5;
+const DAY_MS = 24 * 60 * 60_000;
+
+// may an anonymously triggered email go to this address? Public forms take
+// any address, so cap per inbox and per day: the club's Gmail must not become
+// a way to flood someone or burn its quota. Inbox first, so one flooded
+// address can't eat the shared cap.
+export async function mailAllowed(to: string): Promise<RateLimitResult> {
+  const inbox = await rateLimitDb(
+    `mail:to:${to.trim().toLowerCase()}`,
+    MAILS_PER_INBOX_PER_DAY,
+    DAY_MS,
+  );
+  return inbox.ok ? rateLimitDb("mail:all", MAILS_PER_DAY, DAY_MS) : inbox;
+}

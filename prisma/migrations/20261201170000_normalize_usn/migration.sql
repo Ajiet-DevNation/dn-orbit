@@ -13,3 +13,8 @@ WHERE "usn" IS NOT NULL
 UPDATE "recruitment_applications"
 SET "usn" = upper(regexp_replace("usn", '\s', '', 'g'))
 WHERE "usn" <> upper(regexp_replace("usn", '\s', '', 'g'));
+
+UPDATE "pending_registrations"
+SET "usn" = upper(regexp_replace("usn", '\s', '', 'g'))
+WHERE "usn" IS NOT NULL
+  AND "usn" <> upper(regexp_replace("usn", '\s', '', 'g'));

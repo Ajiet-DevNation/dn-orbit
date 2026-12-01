@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import { isApproved } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
@@ -11,23 +11,25 @@ import {
   parseFormSchema,
   validateSubmission,
 } from "@/lib/forms";
+import { SITE_URL, sendMail } from "@/lib/mail";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
-import { rateLimitDb } from "@/lib/rate-limit-db";
-import { REG_COOKIE_MAX_AGE_S, regCookieName } from "@/lib/registration-cookie";
+import { mailAllowed, rateLimitDb } from "@/lib/rate-limit-db";
+import {
+  type InsertOutcome,
+  insertRegistration,
+  isLockTimeout,
+  newConfirmToken,
+  PENDING_RESEND_MS,
+  PENDING_TTL_MS,
+  type RegistrationData,
+} from "@/lib/register";
+import { regCookieName, regCookieOptions } from "@/lib/registration-cookie";
+import { confirmRegistrationMail } from "@/lib/registration-mail";
 import { parseTeamConfig } from "@/lib/teams";
 import { parseBody, registrationBodySchema } from "@/lib/validation";
 
 type Params = { params: Promise<{ id: string }> };
-
-type Outcome =
-  | { ok: true; id: string }
-  | {
-      ok: false;
-      status: 409;
-      error: string;
-      fields?: Record<string, string>;
-    };
 
 const ANON_REGISTRATIONS_PER_IP_PER_HOUR = 60;
 
@@ -79,7 +81,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   // Fast, non-authoritative pre-check: reject an obviously-full event before
   // doing validation work. The real, race-free guard runs under a row lock at
-  // insert time (see the transaction below).
+  // insert time (insertRegistration, lib/register.ts).
   if (event.capacity != null) {
     const count = await db.registration.count({ where: { eventId } });
     if (count >= event.capacity)
@@ -151,122 +153,158 @@ export async function POST(req: NextRequest, { params }: Params) {
   // team is step 2, POST /api/events/[id]/team, so someone who stops halfway
   // comes back to the team step instead of a blank form.
   const teamConfig = parseTeamConfig(event.teamConfig);
+  const data = {
+    eventId,
+    userId: session?.user.id ?? null,
+    name: result.value.name,
+    email: result.value.email,
+    usn: result.value.usn ?? null,
+    responses: result.value.responses as Prisma.InputJsonValue,
+  };
 
+  // Anonymous: nothing is saved until the address owner confirms by email.
+  if (!session) return parkUntilConfirmed(event, data, teamConfig != null);
+
+  let outcome: InsertOutcome;
   try {
-    const data = {
-      eventId,
-      userId: session?.user.id ?? null,
-      name: result.value.name,
-      email: result.value.email,
-      usn: result.value.usn ?? null,
-      responses: result.value.responses as Prisma.InputJsonValue,
-    };
+    outcome = await insertRegistration(data, event.capacity, teamConfig);
+  } catch (e) {
+    if (isLockTimeout(e)) return busy();
+    throw e;
+  }
+  if (!outcome.ok) {
+    return NextResponse.json(
+      { error: outcome.error, fields: outcome.fields },
+      { status: 409 },
+    );
+  }
+  // Cards show seat counts / FULL.
+  invalidatePublic(PUBLIC_TAG.events);
 
-    // Authoritative capacity guard. For a capped or team event we lock the
-    // event row (`FOR UPDATE`) so concurrent registrations serialize here, then
-    // re-check under that lock before inserting — closing the check-then-act
-    // race where two requests both pass the pre-check above and overshoot
-    // capacity (or both take one USN).
-    // Other events skip the transaction entirely: a plain insert, no
-    // BEGIN/COMMIT round trips and no pooled connection held open.
-    const outcome: Outcome =
-      event.capacity == null && !teamConfig
-        ? { ok: true, id: (await db.registration.create({ data })).id }
-        : await db.$transaction(
-            async (tx): Promise<Outcome> => {
-              const locked = await tx.$queryRaw<{ capacity: number | null }[]>`
-                SELECT capacity FROM events WHERE id = ${eventId} FOR UPDATE
-              `;
-              const cap = locked[0]?.capacity ?? null;
-              if (cap != null) {
-                const count = await tx.registration.count({
-                  where: { eventId },
-                });
-                if (count >= cap)
-                  return { ok: false, status: 409, error: "Event is full" };
-              }
-              // Team events: one registration per person. Email is unique
-              // already; this stops one student filling two team seats under
-              // two addresses.
-              if (teamConfig && data.usn) {
-                const dupe = await tx.registration.findFirst({
-                  where: {
-                    eventId,
-                    usn: { equals: data.usn, mode: "insensitive" },
-                  },
-                  select: { id: true },
-                });
-                if (dupe) {
-                  const error = "This USN is already registered for this event";
-                  return {
-                    ok: false,
-                    status: 409,
-                    error,
-                    fields: { usn: error },
-                  };
-                }
-              }
-              const created = await tx.registration.create({ data });
-              return { ok: true, id: created.id };
-            },
-            // A popular capped event queues registrants on the row lock; give
-            // the queue room before Prisma's 2s/5s defaults turn it into 500s.
-            { maxWait: 5_000, timeout: 10_000 },
-          );
+  void logAudit({
+    action: "registration.create",
+    actorId: session.user.id,
+    actorName: data.name,
+    summary: `${data.name} registered for "${event.title}"`,
+  });
 
-    if (!outcome.ok) {
-      return NextResponse.json(
-        { error: outcome.error, fields: outcome.fields },
-        { status: outcome.status },
-      );
-    }
-    // Cards show seat counts / FULL.
-    invalidatePublic(PUBLIC_TAG.events);
-
-    void logAudit({
-      action: "registration.create",
-      actorId: session?.user.id ?? null,
-      actorName: result.value.name,
-      summary: `${result.value.name} registered for "${event.title}"`,
-    });
-
-    const res = NextResponse.json({ id: outcome.id }, { status: 201 });
-    // Identifies this browser's registration: it's how the registrant comes
-    // back to their team (or to the team step) instead of a blank form, and
-    // what authorizes step 2. See lib/registration-cookie.ts.
-    res.cookies.set(regCookieName(eventId), outcome.id, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: usesSecureCookies(
+  const res = NextResponse.json({ id: outcome.id }, { status: 201 });
+  // Identifies this browser's registration: it's how the registrant comes
+  // back to their team (or to the team step) instead of a blank form, and
+  // what authorizes step 2. See lib/registration-cookie.ts.
+  res.cookies.set(
+    regCookieName(eventId),
+    outcome.id,
+    regCookieOptions(
+      usesSecureCookies(
         req.nextUrl.protocol,
         req.headers.get("x-forwarded-proto"),
       ),
-      path: "/",
-      maxAge: REG_COOKIE_MAX_AGE_S,
-    });
-    return res;
-  } catch (e) {
-    if (
-      e instanceof Prisma.PrismaClientKnownRequestError &&
-      e.code === "P2002"
-    ) {
-      return NextResponse.json(
-        { error: "This email is already registered for this event" },
-        { status: 409 },
-      );
-    }
-    // Couldn't get a slot in the queue for the capacity lock in time.
-    if (
-      e instanceof Prisma.PrismaClientKnownRequestError &&
-      e.code === "P2028"
-    ) {
-      return NextResponse.json(
-        { error: "Registration is busy right now — please retry in a moment." },
-        { status: 503, headers: { "Retry-After": "3" } },
-      );
-    }
-    throw e;
+    ),
+  );
+  return res;
+}
+
+const busy = () =>
+  NextResponse.json(
+    { error: "Registration is busy right now — please retry in a moment." },
+    { status: 503, headers: { "Retry-After": "3" } },
+  );
+
+/**
+ * Anonymous sign-up: park it in pending_registrations and email a confirmation
+ * link. It holds no seat and takes no email/USN until confirmed
+ * (register/verify/actions.ts), so nobody can fill an event or block a
+ * student with addresses they don't own.
+ */
+async function parkUntilConfirmed(
+  event: { id: string; title: string },
+  data: RegistrationData,
+  isTeamEvent: boolean,
+): Promise<Response> {
+  const now = Date.now();
+  // Expired links can never be used; clear them as we go (indexed).
+  await db.pendingRegistration.deleteMany({
+    where: { createdAt: { lt: new Date(now - PENDING_TTL_MS) } },
+  });
+
+  // Fail fast on what the confirmation would refuse anyway, so nobody waits
+  // on an email that can't succeed. insertRegistration re-checks under the
+  // lock when they confirm.
+  const taken = await db.registration.findFirst({
+    where: {
+      eventId: event.id,
+      OR: [
+        { email: data.email },
+        ...(isTeamEvent && data.usn
+          ? [{ usn: { equals: data.usn, mode: "insensitive" as const } }]
+          : []),
+      ],
+    },
+    select: { email: true },
+  });
+  if (taken) {
+    const usnClash = taken.email !== data.email;
+    const error = usnClash
+      ? "This USN is already registered for this event"
+      : "This email is already registered for this event";
+    return NextResponse.json(
+      { error, fields: usnClash ? { usn: error } : undefined },
+      { status: 409 },
+    );
   }
+
+  const fields = {
+    name: data.name,
+    usn: data.usn,
+    responses: data.responses,
+  };
+
+  // Signed up again within a few minutes (a fix, a double click): keep the
+  // link already sent, update what it will register, and send no more mail.
+  // This also caps mail to any one address at one per event per window.
+  const recent = await db.pendingRegistration.findFirst({
+    where: {
+      eventId: event.id,
+      email: data.email,
+      createdAt: { gt: new Date(now - PENDING_RESEND_MS) },
+    },
+    select: { id: true },
+  });
+  if (recent) {
+    await db.pendingRegistration.update({
+      where: { id: recent.id },
+      data: fields,
+    });
+    return NextResponse.json({ pending: true }, { status: 202 });
+  }
+
+  const mail = await mailAllowed(data.email);
+  if (!mail.ok) return tooManyRequests(mail);
+
+  const { token, hash } = newConfirmToken();
+  const pending = await db.pendingRegistration.create({
+    data: { ...fields, eventId: event.id, email: data.email, tokenHash: hash },
+    select: { id: true },
+  });
+  const sent = await sendMail({
+    to: data.email,
+    ...confirmRegistrationMail({
+      name: data.name,
+      eventTitle: event.title,
+      // Always the canonical site, never the request's Host header: that
+      // would let a forged Host put the token in a link to another domain.
+      url: `${SITE_URL}/events/${event.id}/register/verify?token=${token}`,
+    }),
+  });
+  if (!sent) {
+    await db.pendingRegistration.delete({ where: { id: pending.id } });
+    return NextResponse.json(
+      { error: "Couldn't send the confirmation email. Try again." },
+      { status: 502 },
+    );
+  }
+  return NextResponse.json({ pending: true }, { status: 202 });
 }
 
 export async function DELETE(_req: NextRequest, { params }: Params) {

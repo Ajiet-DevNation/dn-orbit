@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { lcHandleTaken, usnTaken } from "@/lib/access";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { fetchLeetCodeProfile } from "@/lib/lc-fetcher";
+import { checkLcOwnership } from "@/lib/lc-verify";
 import { parseProfileForm } from "@/lib/profile";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { rateLimit } from "@/lib/rate-limit";
@@ -48,8 +48,9 @@ export async function updateProfile(formData: FormData) {
       if (await usnTaken(profile.usn, session.user.id)) {
         return { error: "That USN is already linked to another member." };
       }
-      // Same check onboarding does: a new handle must resolve to a real
-      // LeetCode profile, or the leaderboard would silently score zero.
+      // Same check onboarding does: a new handle must be a real LeetCode
+      // profile that this member has proved they own, or anyone could claim a
+      // top solver's score. Handles linked earlier are not re-checked.
       lcChanged = lc_username !== existingUser.lcUsername;
       if (lcChanged) {
         if (await lcHandleTaken(lc_username, session.user.id)) {
@@ -58,11 +59,8 @@ export async function updateProfile(formData: FormData) {
               "That LeetCode username is already linked to another member.",
           };
         }
-        try {
-          await fetchLeetCodeProfile(lc_username);
-        } catch {
-          return { error: "Incorrect LeetCode username. Profile not found." };
-        }
+        const notOwned = await checkLcOwnership(lc_username, session.user.id);
+        if (notOwned) return { error: notOwned };
       }
       data = { ...profile, lcUsername: lc_username };
     }

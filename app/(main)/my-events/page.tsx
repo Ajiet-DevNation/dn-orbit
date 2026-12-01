@@ -28,6 +28,7 @@ export default async function MyEventsPage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/");
   const userId = session.user.id;
+  const isAdmin = canAccessAdmin(session.user.role);
 
   const [events, attendedGroups] = await Promise.all([
     db.event.findMany({
@@ -91,8 +92,12 @@ export default async function MyEventsPage() {
         label: f.label,
       })),
     ],
-    roster: e.registrations.map((r) => ({
-      id: r.id,
+    roster: e.registrations.map((r, i) => ({
+      // The registration id is what proves "this is my registration" in the
+      // team step (lib/registration-cookie.ts), so an organizer holding it
+      // could act as any registrant. Only admins need it (attendance);
+      // everyone else gets a row key.
+      id: isAdmin ? r.id : `row-${i}`,
       name: r.name,
       email: r.email,
       usn: r.usn,
@@ -105,10 +110,5 @@ export default async function MyEventsPage() {
     })),
   }));
 
-  return (
-    <MyEventsList
-      events={myEvents}
-      canMarkAttendance={canAccessAdmin(session.user.role)}
-    />
-  );
+  return <MyEventsList events={myEvents} canMarkAttendance={isAdmin} />;
 }

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { lcHandleTaken, usnTaken } from "@/lib/access";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { fetchLeetCodeStats } from "@/lib/lc-fetcher";
+import { checkLcOwnership } from "@/lib/lc-verify";
 import { parseProfileForm } from "@/lib/profile";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { rateLimit } from "@/lib/rate-limit";
@@ -26,7 +26,13 @@ export async function submitOnboarding(formData: FormData) {
   try {
     const existingUser = await db.user.findUnique({
       where: { id: session.user.id },
-      select: { id: true, status: true, usn: true, role: true },
+      select: {
+        id: true,
+        status: true,
+        usn: true,
+        role: true,
+        lcUsername: true,
+      },
     });
 
     if (!existingUser) {
@@ -73,10 +79,12 @@ export async function submitOnboarding(formData: FormData) {
       };
     }
 
-    try {
-      await fetchLeetCodeStats(lc_username);
-    } catch {
-      return { error: "Incorrect LeetCode username. Profile not found." };
+    // A new handle must be one this member has proved they own (its LeetCode
+    // About me carries their code), or anyone could claim a top solver's
+    // score. Re-submitting the handle already on the account skips it.
+    if (lc_username !== existingUser.lcUsername) {
+      const notOwned = await checkLcOwnership(lc_username, session.user.id);
+      if (notOwned) return { error: notOwned };
     }
 
     // No auto-approval: a USN that merely looks right proves nothing, so every

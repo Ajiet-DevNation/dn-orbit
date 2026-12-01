@@ -1,8 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import { isApproved } from "@/lib/access";
+import { logAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { canAccessAdmin } from "@/lib/roles";
 import { parseBody, projectMemberSchema } from "@/lib/validation";
 
@@ -38,13 +40,43 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     const { userId, role } = parsed.data;
 
-    const member = await db.projectMember.create({
-      data: {
-        projectId,
-        userId,
-        role,
-      },
+    // Who is listed on an APPROVED project is public, so a lead adding someone
+    // sends it back to moderation, same as editing its content
+    // (../route.ts). Otherwise a lead could name any member as a contributor
+    // with no one reviewing it. Admin edits keep the decision.
+    const project = await db.project.findUnique({
+      where: { id: projectId },
+      select: { reviewStatus: true, title: true },
     });
+    const sendBackToReview =
+      !canAccessAdmin(session.user.role) &&
+      project?.reviewStatus === "approved";
+
+    const [member] = await db.$transaction([
+      db.projectMember.create({ data: { projectId, userId, role } }),
+      ...(sendBackToReview
+        ? [
+            db.project.update({
+              where: { id: projectId },
+              data: {
+                reviewStatus: "pending",
+                reviewedBy: { disconnect: true },
+                reviewedAt: null,
+              },
+            }),
+          ]
+        : []),
+    ]);
+
+    if (sendBackToReview) {
+      invalidatePublic(PUBLIC_TAG.projects);
+      void logAudit({
+        action: "project.resubmit",
+        actorId: session.user.id,
+        actorName: session.user.name,
+        summary: `Added a member to project "${project?.title}" — back in review`,
+      });
+    }
 
     return NextResponse.json(member, { status: 201 });
   } catch (error) {
