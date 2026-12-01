@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { checkLcOwnership } from "@/lib/lc-verify";
 import { parseProfileForm } from "@/lib/profile";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimitDb } from "@/lib/rate-limit-db";
 
 export async function submitOnboarding(formData: FormData) {
   const session = await auth();
@@ -19,7 +19,9 @@ export async function submitOnboarding(formData: FormData) {
 
   // Each submit calls LeetCode's unofficial API; don't let a loop proxy a
   // flood through our egress IP.
-  if (!rateLimit(`onboarding:user:${session.user.id}`, 10, 60_000).ok) {
+  if (
+    !(await rateLimitDb(`onboarding:user:${session.user.id}`, 10, 60_000)).ok
+  ) {
     return { error: "Too many attempts. Please wait a minute and retry." };
   }
 
