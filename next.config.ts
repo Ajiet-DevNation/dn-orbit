@@ -1,17 +1,7 @@
 import type { NextConfig } from "next";
 
-// Applied to every route. The CSP is a baseline of directives that don't touch
-// scripts or styles: the app inlines both (8-bit components, canvas hero), so a
-// script-src policy needs nonces first. These still close framing, plugin
-// objects, <base> hijacks and form posts to foreign origins (GitHub is the
-// OAuth sign-in redirect).
-const contentSecurityPolicy = [
-  "frame-ancestors 'none'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self' https://github.com",
-].join("; ");
-
+// Applied to every route. The Content-Security-Policy is set per request in
+// proxy.ts, because it carries a fresh script nonce.
 // Only this project's public `media` bucket may go through the image
 // optimizer — `**.supabase.co` let anyone proxy any Supabase project's images
 // on this site's bill.
@@ -20,7 +10,6 @@ const supabaseHost = process.env.NEXT_PUBLIC_SUPABASE_URL
   : null;
 
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: contentSecurityPolicy },
   // 2y HSTS incl. subdomains; safe because the site is HTTPS-only on Vercel.
   {
     key: "Strict-Transport-Security",

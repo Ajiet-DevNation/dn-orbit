@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { Button } from "@/components/ui/8bit-button";
 import { PixelStarfield } from "@/components/ui/PixelStarfield";
 
-// 404. Previously fell through to Next's unstyled default, which on this site
-// reads as a broken deploy rather than a missing page.
-export default function NotFound() {
+// styled 404, rendered per request so its scripts get the CSP nonce (proxy.ts)
+export default async function NotFound() {
+  await connection();
   return (
     <main className="retro dark relative isolate flex min-h-svh flex-col items-center justify-center gap-7 bg-black px-6 text-center">
       <PixelStarfield className="-z-10" />
