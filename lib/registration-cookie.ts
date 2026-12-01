@@ -6,7 +6,9 @@
 //
 // The value is the registration's random UUID, so it can't be guessed, and the
 // cookie is httpOnly, so page scripts can't read it. It only ever reveals the
-// holder's own registration. Shortcut: tied to one browser; a registrant on
+// holder's own registration. Because the id IS the credential, it must reach
+// no one but the registrant and admins: organizers' rosters get row keys
+// instead (app/(main)/my-events/page.tsx). Shortcut: tied to one browser; a registrant on
 // another device registers fresh (blocked as a duplicate email/USN) — an
 // email-link lookup is the upgrade if that becomes a real complaint.
 
