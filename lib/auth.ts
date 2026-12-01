@@ -177,17 +177,14 @@ const nextAuth = NextAuth({
       clientSecret: process.env.GITHUB_CLIENT_SECRET ?? "",
       authorization: {
         params: {
-          // `repo` is required so the leaderboard can count a member's PRIVATE
-          // repository activity (commits, merged PRs, stars, languages) — not
-          // just their public footprint. Classic GitHub OAuth Apps have no
-          // read-only private scope; `repo` is the only scope that unlocks
-          // private repository data, and GitHub defines it as read+write. We
-          // use it strictly read-only: lib/github.ts issues GET requests only
-          // and there is no write path anywhere in the codebase. A member's
-          // private repos are only ever read with that member's own token
-          // (see lib/github.ts → includePrivate), never via another user's.
-          // `read:user` + `user:email` cover profile and email.
-          scope: "read:user user:email repo",
+          // GITHUB_CLIENT_ID/SECRET belong to a GitHub App with read-only
+          // permissions (Contents, Pull requests, Email addresses). A GitHub
+          // App ignores this scope list; its tokens can never write, and reach
+          // private repos only where the member installed the app (the
+          // "choose private repos" link). The scopes below only matter while
+          // an old OAuth App is still configured: profile and email, never
+          // `repo`, which would grant write access.
+          scope: "read:user user:email",
         },
       },
       userinfo: {
@@ -293,19 +290,21 @@ const nextAuth = NextAuth({
       if (account) {
         // The token itself never goes into the JWT — nothing reads it there,
         // and the cookie is not where a repo-scoped credential should live.
-        // Persist the freshest GitHub token + granted scope back to the DB.
-        // The background leaderboard cron (lib/statsSync.ts) reads the token
-        // from the Account row, not this JWT — so when a member re-authorizes
-        // to grant `repo`, without this their next cron sync would still run on
-        // the old, public-only token and overwrite the private stats they just
-        // pulled. updateMany is a safe no-op on first sign-in (the adapter
-        // writes the same token to the row moments later) and only ever touches
-        // this user's GitHub account row.
+        // Persist the freshest GitHub token, its renewal pair and scope back
+        // to the DB. The background leaderboard cron (lib/statsSync.ts) reads
+        // the token from the Account row, not this JWT — so after a member
+        // signs in again (e.g. moving from an old write-capable OAuth token to
+        // a read-only GitHub App one) the cron must not keep the stale token.
+        // updateMany is a safe no-op on first sign-in (the adapter writes the
+        // same token to the row moments later) and only ever touches this
+        // user's GitHub account row.
         if (account.provider === "github" && token.id) {
           await db.account.updateMany({
             where: { userId: token.id as string, provider: "github" },
             data: {
               access_token: encryptToken(account.access_token) ?? null,
+              refresh_token: encryptToken(account.refresh_token) ?? null,
+              expires_at: account.expires_at ?? null,
               scope: account.scope ?? null,
             },
           });

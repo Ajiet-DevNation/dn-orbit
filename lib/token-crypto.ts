@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
-// At-rest encryption for members' GitHub OAuth tokens. They carry `repo` scope
-// (read + write on private repos), so a leaked DB dump must not hand them out.
+// At-rest encryption for members' GitHub tokens (and their refresh tokens).
+// They can read members' private repos, so a leaked DB dump must not hand
+// them out.
 // AES-256-GCM with a key from TOKEN_ENCRYPTION_KEY (32 bytes, base64).
 //
 // Stored form: "enc:v1:<iv>.<tag>.<ciphertext>" (base64url). Anything without

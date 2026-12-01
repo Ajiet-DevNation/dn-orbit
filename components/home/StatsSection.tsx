@@ -49,9 +49,11 @@ export interface StatsSectionProps {
   userId: string;
   isAdmin: boolean;
   hasGithubToken: boolean;
-  /** Whether the member's stored GitHub token carries the `repo` scope. When
-   *  false, the refresh button first re-authorizes to unlock private-repo stats. */
-  hasRepoScope: boolean;
+  /** The stored token is an old write-capable OAuth one: the refresh button
+   *  first signs in again to swap it for a read-only GitHub App token. */
+  needsReadOnlySignIn: boolean;
+  /** GitHub page to pick which private repos count; null when not set up. */
+  privateReposUrl: string | null;
   hasLcUsername: boolean;
   github: GithubStatsData | null;
   leetcode: LeetcodeStatsData | null;
@@ -88,7 +90,8 @@ export function StatsSection({
   userId,
   isAdmin,
   hasGithubToken,
-  hasRepoScope,
+  needsReadOnlySignIn,
+  privateReposUrl,
   hasLcUsername,
   github: githubProp,
   leetcode: leetcodeProp,
@@ -108,16 +111,12 @@ export function StatsSection({
   async function handleRefresh() {
     if (refreshing) return;
 
-    // A member who authorized before private-repo support granted only the
-    // narrow `read:user user:email` scope, so their stats are public-only.
-    // Rather than a separate "reconnect" button, the refresh itself upgrades
-    // them: send them through GitHub's consent screen to grant `repo` (used
-    // strictly read-only). GitHub re-prompts because we now request more than
-    // they previously approved. We tag the return URL so we can auto-pull
-    // their now-private stats on the way back (see the effect below). This is
+    // A member still on an old write-capable OAuth token: the refresh itself
+    // signs them in again through the read-only GitHub App. We tag the return
+    // URL so stats are pulled on the way back (see the effect below). This is
     // a full-page redirect, so nothing after it runs.
-    if (hasGithubToken && !hasRepoScope) {
-      toast.warning("Connecting private repos · approve on GitHub…");
+    if (needsReadOnlySignIn) {
+      toast.warning("Switching GitHub to read-only · approve on GitHub…");
       const returnTo = `${window.location.pathname}?reauth=github`;
       await signIn("github", { redirectTo: returnTo });
       return;
@@ -293,13 +292,22 @@ export function StatsSection({
               Updated {formatStamp(github?.fetchedAt ?? null)}
             </p>
 
-            {/* Members on the old narrow scope only get public-repo stats. The
-                ↻ REFRESH button (above) re-authorizes them to include private
-                repos — this note ties that action to the missing data. */}
-            {hasGithubToken && !hasRepoScope && (
+            {/* Old write-capable token: ↻ REFRESH (above) swaps it. Otherwise
+                GitHub's own page picks which private repos may be read. */}
+            {needsReadOnlySignIn ? (
               <p className="mt-2 text-[9px] leading-relaxed text-yellow-500">
-                Private repos not counted · hit ↻ REFRESH to connect them.
+                Hit ↻ REFRESH once to switch GitHub to read-only access.
               </p>
+            ) : (
+              hasGithubToken &&
+              privateReposUrl && (
+                <a
+                  href={privateReposUrl}
+                  className="mt-2 block text-[9px] leading-relaxed text-brand-light underline-offset-2 hover:underline"
+                >
+                  Private repos: choose which ones count (read-only) ↗
+                </a>
+              )
             )}
           </div>
         </Card>

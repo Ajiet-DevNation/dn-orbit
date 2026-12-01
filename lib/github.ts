@@ -39,7 +39,7 @@ async function fetchUserRepos(
 }> {
   // Two endpoints, chosen by whether `token` belongs to `username`:
   //   • includePrivate → GET /user/repos returns the *authenticated* user's own
-  //     repos, including PRIVATE ones (requires the `repo` scope). This is only
+  //     repos, including PRIVATE ones the member let the GitHub App read. This is only
   //     valid when the token is that same user's token, which the caller asserts
   //     via includePrivate — GitHub never exposes one user's private repos to
   //     another user's token.
