@@ -1,11 +1,13 @@
 //updated
 
 import { PrismaAdapter } from "@auth/prisma-adapter";
+import type { Prisma } from "@prisma/client";
 import type { DefaultSession, Session } from "next-auth";
 import NextAuth from "next-auth";
 import type { Adapter, AdapterUser } from "next-auth/adapters";
 import GitHub from "next-auth/providers/github";
 import { cache } from "react";
+import { pickAllowlistRow, verifiedEmails } from "@/lib/allowlist";
 import { db } from "@/lib/db";
 import type { Role } from "@/lib/roles";
 import type { ApprovalStatus } from "@/lib/status";
@@ -37,7 +39,7 @@ const baseAdapter = PrismaAdapter(db) as Adapter;
 
 // ── Membership gate ──────────────────────────────────────────────────────────
 // The public can browse the site freely; sign-in is reserved for club members.
-// A user may sign in only if their GitHub login/email is on the admin-managed
+// A user may sign in only if their GitHub login/verified email is on the admin-managed
 // Allowlist. An allowlist row may carry `grantRole`, applied on FIRST sign-in
 // only — this is how the first admin of a fresh deploy gets in before any
 // admin UI exists (`prisma db seed` writes president-grant rows; see
@@ -49,40 +51,56 @@ const baseAdapter = PrismaAdapter(db) as Adapter;
 // changes someone's tier, without a DB hit on every request.
 const ROLE_SYNC_MS = 30_000;
 
-// The allowlist row for a login/email, or null when the person isn't invited.
-// Allowlist stores normalized (lowercased) values, so exact match is enough.
+// The invite this GitHub account may use, or null when it isn't invited. An
+// invite already bound to another account id never matches (lib/allowlist.ts),
+// so a freed username or an unverified email can't borrow someone's invite.
+// Allowlist stores lowercased values; `emails` are verified and lowercased.
 async function allowlistEntry(
-  githubUsername?: string | null,
-  email?: string | null,
+  githubId: string,
+  githubUsername: string | null | undefined,
+  emails: string[],
 ) {
-  const u = githubUsername?.toLowerCase() || null;
-  const e = email?.toLowerCase() || null;
-  if (!u && !e) return null;
-
-  const or: { githubUsername?: string; email?: string }[] = [];
+  const or: Prisma.AllowlistWhereInput[] = [{ githubId }];
+  const u = githubUsername?.toLowerCase();
   if (u) or.push({ githubUsername: u });
-  if (e) or.push({ email: e });
-
-  return db.allowlist.findFirst({ where: { OR: or } });
+  if (emails.length > 0) or.push({ email: { in: emails } });
+  const rows = await db.allowlist.findMany({ where: { OR: or }, take: 20 });
+  return pickAllowlistRow(rows, githubId);
 }
 
 // Second gate (on top of the allowlist): a user an admin has rejected can no
-// longer sign in. New users (no row yet) and pending/approved users pass.
+// longer sign in. Matched by account id and verified email, never by a
+// username someone else may own now.
 async function isRejected(
-  githubUsername?: string | null,
-  email?: string | null,
+  githubId: string,
+  emails: string[],
 ): Promise<boolean> {
-  const u = githubUsername?.toLowerCase() || null;
-  const e = email?.toLowerCase() || null;
-  if (!u && !e) return false;
-  const or: object[] = [];
-  if (u) or.push({ githubUsername: { equals: u, mode: "insensitive" } });
-  if (e) or.push({ email: { equals: e, mode: "insensitive" } });
+  const or: Prisma.UserWhereInput[] = [{ githubId }];
+  for (const email of emails)
+    or.push({ email: { equals: email, mode: "insensitive" } });
   const row = await db.user.findFirst({
-    where: { OR: or },
-    select: { status: true },
+    where: { OR: or, status: "rejected" },
+    select: { id: true },
   });
-  return row?.status === "rejected";
+  return row !== null;
+}
+
+// GitHub profile with only VERIFIED emails. Auth.js's default falls back to
+// whatever /user/emails lists first, verified or not.
+async function githubProfile(accessToken: string | undefined) {
+  const headers = {
+    Authorization: `Bearer ${accessToken}`,
+    Accept: "application/vnd.github+json",
+    "User-Agent": "dn-orbit",
+  };
+  const res = await fetch("https://api.github.com/user", { headers });
+  if (!res.ok) throw new Error(`GitHub /user failed: ${res.status}`);
+  const profile = await res.json();
+  const emailsRes = await fetch("https://api.github.com/user/emails", {
+    headers,
+  });
+  const emails = emailsRes.ok ? verifiedEmails(await emailsRes.json()) : [];
+  return { ...profile, email: emails[0] ?? null, verified_emails: emails };
 }
 
 const customAdapter: Adapter = {
@@ -103,7 +121,13 @@ const customAdapter: Adapter = {
     // A grantRole on the person's allowlist row seeds their initial tier
     // (bootstrap admins). Everyone else starts as a pending AJIET student —
     // the President promotes them into membership/admin tiers from the panel.
-    const grant = (await allowlistEntry(u.githubUsername, u.email))?.grantRole;
+    // signIn has already bound the invite to this account id.
+    const grant = (
+      await db.allowlist.findUnique({
+        where: { githubId: u.githubId },
+        select: { grantRole: true },
+      })
+    )?.grantRole;
     // Merge GitHub-specific columns with Auth.js user fields the adapter expects
     const created = await db.user.create({
       data: {
@@ -165,6 +189,10 @@ const nextAuth = NextAuth({
           scope: "read:user user:email repo",
         },
       },
+      userinfo: {
+        request: ({ tokens }: { tokens: { access_token?: string } }) =>
+          githubProfile(tokens.access_token),
+      },
       profile(profile) {
         return {
           id: profile.id.toString(),
@@ -180,20 +208,35 @@ const nextAuth = NextAuth({
           lcUsername: null,
         };
       },
-      allowDangerousEmailAccountLinking: true,
+      // No allowDangerousEmailAccountLinking: with one provider it only ever
+      // let a second GitHub account carrying a member's email take over that
+      // member's account.
     }),
   ],
   callbacks: {
     // Gate sign-in to allowlisted club members. Returning false aborts before
     // any user record is created and redirects the visitor to
     // /login?error=AccessDenied (mapped to ACCESS_DENIED on the login page).
-    async signIn({ user, profile }) {
-      const githubUsername =
-        (profile?.login as string | undefined) ??
-        (user as { githubUsername?: string } | undefined)?.githubUsername;
-      const email = (profile?.email as string | undefined) ?? user?.email;
-      if (!(await allowlistEntry(githubUsername, email))) return false;
-      if (await isRejected(githubUsername, email)) return false;
+    async signIn({ profile }) {
+      if (profile?.id == null) return false;
+      const githubId = String(profile.id);
+      const login = profile.login as string | undefined;
+      const emails = (profile.verified_emails as string[] | undefined) ?? [];
+      const entry = await allowlistEntry(githubId, login, emails);
+      if (!entry) return false;
+      if (await isRejected(githubId, emails)) return false;
+      if (entry.githubId === null) {
+        // First sign-in claims the invite for this account id, for good.
+        try {
+          const { count } = await db.allowlist.updateMany({
+            where: { id: entry.id, githubId: null },
+            data: { githubId },
+          });
+          if (count === 0) return false;
+        } catch {
+          return false;
+        }
+      }
       return true;
     },
     async jwt({ token, user, account, trigger }) {

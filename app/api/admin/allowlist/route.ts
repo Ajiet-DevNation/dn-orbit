@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
+import { githubAccountId } from "@/lib/allowlist";
 import { logAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -52,9 +53,32 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Pin a username invite to the GitHub account that holds the name right
+    // now. Otherwise a name that is free (or freed later by a rename) could be
+    // registered by anyone and used to walk in on this invite.
+    let githubId: string | null = null;
+    if (githubUsername) {
+      try {
+        githubId = await githubAccountId(githubUsername);
+      } catch (error) {
+        console.error("Allowlist GitHub lookup failed:", error);
+        return NextResponse.json(
+          { error: "Couldn't reach GitHub to check that username. Try again." },
+          { status: 502 },
+        );
+      }
+      if (!githubId) {
+        return NextResponse.json(
+          { error: `No GitHub user named "${githubUsername}"` },
+          { status: 422 },
+        );
+      }
+    }
+
     const entry = await db.allowlist.create({
       data: {
         githubUsername,
+        githubId,
         email,
         note,
         grantRole: grantRole ?? null,

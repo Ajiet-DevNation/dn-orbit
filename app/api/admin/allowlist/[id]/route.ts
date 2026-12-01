@@ -32,6 +32,7 @@ export async function DELETE(_req: Request, { params }: Params) {
     // Matched the way the sign-in gate matches (lib/auth.ts): by username or
     // email, case-insensitively. Your own entry is never blocked by rank.
     const match: Prisma.UserWhereInput[] = [];
+    if (entry.githubId) match.push({ githubId: entry.githubId });
     if (entry.githubUsername)
       match.push({
         githubUsername: { equals: entry.githubUsername, mode: "insensitive" },

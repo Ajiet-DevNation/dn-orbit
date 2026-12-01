@@ -119,6 +119,10 @@ model Allowlist {
   id             String   @id @default(uuid())
   githubUsername String?  @unique @map("github_username")
   email          String?  @unique
+  /// GitHub numeric account id this invite belongs to. Set when the invite is
+  /// made (looked up from the username) or on its first sign-in; from then on
+  /// only that account may use it, whatever its username or email become.
+  githubId       String?  @unique @map("github_id")
   note           String?
   /// Role granted (with approved status) when this person first signs in.
   /// Replaces the old ADMIN_GITHUB_USERNAMES env bootstrap: `prisma db seed`
