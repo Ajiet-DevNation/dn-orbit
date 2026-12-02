@@ -77,7 +77,7 @@ const dateish = z
   // in 1970 or the year 33658.
   .pipe(
     z.coerce
-      .date()
+      .date<string | number | Date>()
       .min(new Date("2000-01-01T00:00:00Z"), "Date must be in 2000–2099")
       .max(new Date("2099-12-31T23:59:59Z"), "Date must be in 2000–2099"),
   );

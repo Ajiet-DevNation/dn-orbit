@@ -10,6 +10,7 @@ import {
   pinLengthSvh,
   progressForCard,
   segment,
+  snapCard,
   splitPin,
 } from "./lens-entrance";
 
@@ -204,5 +205,22 @@ describe("gallery", () => {
       const { gallery } = splitPin(progressForCard(k, 8), 8);
       expect(dwellFocus(gallery, 8)).toBeCloseTo(k, 6);
     }
+  });
+
+  test("snapCard picks the nearest card when the row stops mid-glide", () => {
+    const at = (g: number) => progressForCard(g, 8);
+    expect(snapCard(at(2.4), 8)).toBe(2);
+    expect(snapCard(at(2.6), 8)).toBe(3);
+    expect(snapCard(at(0.55), 8)).toBe(1);
+  });
+
+  test("snapCard leaves a resting row, the entrance and the ends alone", () => {
+    for (let k = 0; k < 8; k++)
+      expect(snapCard(progressForCard(k, 8), 8)).toBe(null);
+    expect(snapCard(progressForCard(2.1, 8), 8)).toBe(null);
+    expect(snapCard(0, 8)).toBe(null);
+    expect(snapCard(entranceShare(8) / 2, 8)).toBe(null);
+    expect(snapCard(1, 8)).toBe(null);
+    expect(snapCard(0.9, 1)).toBe(null);
   });
 });

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 import { isApproved } from "@/lib/access";
 import { auth } from "@/lib/auth";
-import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { rateLimitDb } from "@/lib/rate-limit-db";
 import { getSupabaseAdmin, MEDIA_BUCKET } from "@/lib/supabase";
 
 // Uploads a cropped cover image (already at the target ratio/size from the
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Each call can publish 4 MB to the public bucket; cap it per account.
-  const limit = rateLimit(
+  const limit = await rateLimitDb(
     rateLimitKey(req, "upload", session.user.id),
     UPLOADS_PER_WINDOW,
     UPLOAD_WINDOW_MS,

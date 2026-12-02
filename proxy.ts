@@ -10,6 +10,46 @@ const protectedRoutes = ["/onboarding", "/admin"];
 const isProtectedRoute = (path: string) =>
   protectedRoutes.some((route) => path.startsWith(route));
 
+const isDev = process.env.NODE_ENV === "development";
+
+// Strict script policy: only scripts carrying this request's nonce (Next.js
+// stamps it on its own tags) and what they load ('strict-dynamic') may run, so
+// an injected <script> or inline handler is refused even if a bug ever lets
+// markup through. Every page renders per request already, so the nonce costs
+// no static caching. Styles stay 'unsafe-inline': the 8-bit UI sets inline
+// style attributes everywhere, and CSS can't run code. GitHub is the OAuth
+// redirect target of the sign-in form.
+function contentSecurityPolicy(nonce: string): string {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    `connect-src 'self'${isDev ? " ws: wss:" : ""}`,
+    "worker-src 'self' blob:",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self' https://github.com",
+    "frame-ancestors 'none'",
+    ...(isDev ? [] : ["upgrade-insecure-requests"]),
+  ].join("; ");
+}
+
+// pass the request on with a fresh nonce; Next.js reads it from the request's
+// CSP header while rendering
+function nextWithCsp(req: NextRequest): NextResponse {
+  const nonce = btoa(crypto.randomUUID());
+  const csp = contentSecurityPolicy(nonce);
+  const headers = new Headers(req.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("Content-Security-Policy", csp);
+  const res = NextResponse.next({ request: { headers } });
+  res.headers.set("Content-Security-Policy", csp);
+  return res;
+}
+
 /**
  * Next.js 16 Proxy (replaces the deprecated middleware convention).
  *
@@ -91,7 +131,7 @@ export async function proxy(req: NextRequest) {
     }
   }
 
-  return NextResponse.next();
+  return nextWithCsp(req);
 }
 
 export const config = {

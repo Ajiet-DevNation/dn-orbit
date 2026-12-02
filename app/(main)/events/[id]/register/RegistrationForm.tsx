@@ -21,11 +21,7 @@ import {
   type TeamChoice,
   validateTeamChoice,
 } from "@/lib/teams";
-import {
-  isValidUsnFormat,
-  USN_FORMAT_MESSAGE,
-  USN_FORMAT_REGEX,
-} from "@/lib/usn";
+import { AJIET_USN_MESSAGE, normalizeUsn } from "@/lib/usn";
 import { FieldCard } from "./FieldCard";
 import { PixelFormField } from "./PixelFormField";
 import {
@@ -41,7 +37,6 @@ import {
 export function RegistrationForm({
   eventId,
   title,
-  eventType,
   notice,
   audience,
   isMember,
@@ -59,7 +54,6 @@ export function RegistrationForm({
 }: {
   eventId: string;
   title: string;
-  eventType: string | null;
   /** Why an email confirmation didn't register (lib/register.ts). */
   notice: string | null;
   audience: EventAudience;
@@ -91,7 +85,6 @@ export function RegistrationForm({
   const [name, setName] = useState(prefill?.name ?? "");
   const [email, setEmail] = useState(prefill?.email ?? "");
   const [usn, setUsn] = useState(prefill?.usn ?? "");
-  const requiresCanonicalUsn = eventType?.toUpperCase() === "CAPTURE_THE_FLAG";
   const [responses, setResponses] = useState<Record<string, unknown>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Editing a field clears its error; the full check runs again on submit.
@@ -220,7 +213,6 @@ export function RegistrationForm({
   const submitDetails = async () => {
     const local = validateSubmission({
       audience,
-      eventType,
       isMember,
       schema,
       input: { name, email, usn, responses },
@@ -413,11 +405,7 @@ export function RegistrationForm({
                 required
                 error={errors.usn}
                 description={
-                  usnLocked
-                    ? "Linked to your account."
-                    : requiresCanonicalUsn
-                      ? USN_FORMAT_MESSAGE
-                      : undefined
+                  usnLocked ? "Linked to your account." : AJIET_USN_MESSAGE
                 }
               >
                 <Input
@@ -425,27 +413,12 @@ export function RegistrationForm({
                   value={usn}
                   disabled={usnLocked}
                   placeholder="e.g. 4JK24CS014"
-                  maxLength={requiresCanonicalUsn ? 10 : undefined}
-                  pattern={
-                    requiresCanonicalUsn ? USN_FORMAT_REGEX.source : undefined
-                  }
-                  title={requiresCanonicalUsn ? USN_FORMAT_MESSAGE : undefined}
+                  autoCapitalize="characters"
                   aria-invalid={!!errors.usn}
                   onChange={(e) => {
-                    const value = e.target.value;
-                    setUsn(value);
-                    if (
-                      requiresCanonicalUsn &&
-                      value &&
-                      !isValidUsnFormat(value)
-                    ) {
-                      setErrors((previous) => ({
-                        ...previous,
-                        usn: USN_FORMAT_MESSAGE,
-                      }));
-                    } else {
-                      clearError("usn");
-                    }
+                    // typed as 4jk 24 cs014, kept as 4JK24CS014
+                    setUsn(normalizeUsn(e.target.value));
+                    clearError("usn");
                   }}
                 />
               </FieldCard>

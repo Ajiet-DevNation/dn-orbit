@@ -71,3 +71,17 @@ test("a student can't skip USN by claiming the faculty shape", () => {
   );
   expect(r.ok).toBe(false);
 });
+
+test("USN is stored uppercase without spaces; non-AJIET USN refused", () => {
+  const ok = parseProfileForm(
+    "member",
+    form({ ...student, usn: " 4jk24ci123" }),
+  );
+  expect(ok.ok && !ok.faculty && ok.data.usn).toBe("4JK24CI123");
+  const bad = parseProfileForm(
+    "member",
+    form({ ...student, usn: "1RV22CS001" }),
+  );
+  expect(bad.ok).toBe(false);
+  if (!bad.ok) expect(bad.error).toContain("AJIET USN");
+});

@@ -23,6 +23,18 @@ interface AllowlistEntry {
   // role applied on first sign-in; null = ordinary pending account
   grantRole: string | null;
   createdAt: string; // ISO
+  // GitHub account id the invite is bound to, and the member using it
+  githubId: string | null;
+  holder: { githubUsername: string; name: string } | null;
+}
+
+// bound to a different login than the invite named: a rename, or an impostor
+function holderMismatch(e: AllowlistEntry): boolean {
+  return (
+    !!e.holder &&
+    !!e.githubUsername &&
+    e.holder.githubUsername.toLowerCase() !== e.githubUsername
+  );
 }
 
 interface AllowlistManagerProps {
@@ -132,6 +144,30 @@ export function AllowlistManager({
       render: (e) => (
         <span className="text-[11px] text-zinc-500">{e.email ?? "—"}</span>
       ),
+    },
+    {
+      key: "used",
+      header: "USED BY",
+      render: (e) =>
+        e.holder ? (
+          <span
+            className={`text-[11px] ${holderMismatch(e) ? "text-red-400" : "text-zinc-400"}`}
+            title={
+              holderMismatch(e)
+                ? "Signed in with a different GitHub login than this invite names. Check it is the right person."
+                : undefined
+            }
+          >
+            {holderMismatch(e) ? "⚠ " : ""}@{e.holder.githubUsername} ·{" "}
+            {e.holder.name}
+          </span>
+        ) : (
+          <span className="text-[11px] text-zinc-600">
+            {e.githubId
+              ? `GitHub #${e.githubId}, not signed in`
+              : "Not used yet"}
+          </span>
+        ),
     },
     {
       key: "joins",

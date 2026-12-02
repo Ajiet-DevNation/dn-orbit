@@ -15,6 +15,7 @@ import { parseFormSchema } from "@/lib/forms";
 import { SITE_URL, sendMail } from "@/lib/mail";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { mailAllowed } from "@/lib/rate-limit-db";
 import {
   myRegistrationWhere,
   parseRegCookie,
@@ -331,7 +332,18 @@ export async function POST(req: NextRequest, { params }: Params) {
   });
   // After the response: the team is saved either way, and a slow mail API
   // shouldn't hold the spinner. sendMail never throws.
-  after(() => sendMail({ to: registration.email, ...mail }));
+  after(async () => {
+    try {
+      if (!(await mailAllowed(registration.email)).ok) {
+        console.error("Team mail skipped: daily mail cap reached");
+        return;
+      }
+    } catch (error) {
+      console.error("Team mail skipped: mail cap check failed:", error);
+      return;
+    }
+    await sendMail({ to: registration.email, ...mail });
+  });
 
   return NextResponse.json({
     team: {

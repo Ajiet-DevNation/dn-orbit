@@ -4,6 +4,7 @@ import {
   isValidYear,
   YEAR_FOR_BRANCH_ISSUE,
 } from "@/lib/recruitment";
+import { AJIET_USN_MESSAGE, isAjietUsn, normalizeUsn } from "@/lib/usn";
 
 // Onboarding + profile-edit rules, shared by both server actions. DB-free so
 // the tests can drive them. The dropdowns are only a hint: these are the gate.
@@ -30,10 +31,10 @@ const studentSchema = z
     branch,
     bio,
     usn: z
-      .string()
-      .trim()
-      .min(5, "USN must be valid")
-      .max(20, "USN is too long"),
+      .string({ message: AJIET_USN_MESSAGE })
+      .max(40, "USN is too long")
+      .transform(normalizeUsn)
+      .refine((v) => isAjietUsn(v), AJIET_USN_MESSAGE),
     year: z.coerce
       .number({ message: "Select your year" })
       .int("Select your year")

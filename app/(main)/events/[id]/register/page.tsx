@@ -118,7 +118,6 @@ export default async function RegisterPage({
     <RegistrationForm
       eventId={event.id}
       title={event.title}
-      eventType={event.eventType}
       notice={notice}
       audience={audience}
       isMember={isMember}

@@ -2,13 +2,13 @@
 
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { lcHandleTaken } from "@/lib/access";
+import { lcHandleTaken, usnTaken } from "@/lib/access";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { checkLcOwnership } from "@/lib/lc-verify";
 import { parseProfileForm } from "@/lib/profile";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimitDb } from "@/lib/rate-limit-db";
 
 export async function updateProfile(formData: FormData) {
   const session = await auth();
@@ -18,7 +18,7 @@ export async function updateProfile(formData: FormData) {
   }
 
   // A changed LeetCode handle is verified against LeetCode's unofficial API.
-  if (!rateLimit(`profile:user:${session.user.id}`, 10, 60_000).ok) {
+  if (!(await rateLimitDb(`profile:user:${session.user.id}`, 10, 60_000)).ok) {
     return { error: "Too many attempts. Please wait a minute and retry." };
   }
 
@@ -45,6 +45,9 @@ export async function updateProfile(formData: FormData) {
     let data: Prisma.UserUpdateInput = parsed.data;
     if (!parsed.faculty) {
       const { lc_username, ...profile } = parsed.data;
+      if (await usnTaken(profile.usn, session.user.id)) {
+        return { error: "That USN is already linked to another member." };
+      }
       // Same check onboarding does: a new handle must be a real LeetCode
       // profile that this member has proved they own, or anyone could claim a
       // top solver's score. Handles linked earlier are not re-checked.

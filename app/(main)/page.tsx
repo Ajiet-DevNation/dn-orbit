@@ -31,6 +31,7 @@ import {
 } from "@/lib/event-format";
 import { orderForDisplay, registrationClosesAt } from "@/lib/event-order";
 import { eventTypeLabel, parseFormSchema } from "@/lib/forms";
+import { readOnlyAccess } from "@/lib/github-token";
 import { LEADERBOARD_VISIBLE_USER_FILTER } from "@/lib/leaderboard";
 import { toTitleCase } from "@/lib/names";
 import type { ProjectData } from "@/lib/projects";
@@ -153,11 +154,15 @@ export default async function V2Page() {
   // token itself never leaves the server — only this boolean reaches the client.
   const hasGithubToken = !!ghAccount;
 
-  // Members who signed in before private-repo support hold a token without the
-  // `repo` scope. Detect that so the Player Stats refresh button can offer a
-  // one-click re-authorize. GitHub returns granted scopes comma- or
-  // space-delimited, so we split on either.
-  const hasRepoScope = !!ghAccount?.scope?.split(/[\s,]+/).includes("repo");
+  // Set once the read-only GitHub App is configured: GitHub's page where a
+  // member picks which private repos it may read. Old OAuth tokens still carry
+  // the write-capable `repo` scope; those members sign in again once.
+  const appSlug = process.env.GITHUB_APP_SLUG;
+  const privateReposUrl = appSlug
+    ? `https://github.com/apps/${encodeURIComponent(appSlug)}/installations/new`
+    : null;
+  const needsReadOnlySignIn =
+    !!privateReposUrl && !!ghAccount && !readOnlyAccess(ghAccount.scope);
 
   const announcements: Announcement[] = events.slice(0, 6).map((e) => ({
     id: e.id,
@@ -295,7 +300,8 @@ export default async function V2Page() {
           userId={userId}
           isAdmin={isAdmin}
           hasGithubToken={hasGithubToken}
-          hasRepoScope={hasRepoScope}
+          needsReadOnlySignIn={needsReadOnlySignIn}
+          privateReposUrl={privateReposUrl}
           hasLcUsername={hasLcUsername}
           github={
             githubStats

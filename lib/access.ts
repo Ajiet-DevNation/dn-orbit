@@ -28,6 +28,18 @@ export async function lcHandleTaken(
   return other !== null;
 }
 
+// is this USN already on another member's profile? one student, one account
+export async function usnTaken(usn: string, userId: string): Promise<boolean> {
+  const other = await db.user.findFirst({
+    where: {
+      usn: { equals: usn, mode: "insensitive" },
+      NOT: { id: userId },
+    },
+    select: { id: true },
+  });
+  return other !== null;
+}
+
 /**
  * Outcome of an event-roster authorization check. Carries the HTTP status a
  * route should return so every roster endpoint answers identically instead of

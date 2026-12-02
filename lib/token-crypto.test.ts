@@ -50,6 +50,16 @@ describe("token-crypto", () => {
     expect(decryptToken(enc)).toBeNull();
   });
 
+  test("production without a key refuses to store plaintext", () => {
+    delete process.env.TOKEN_ENCRYPTION_KEY;
+    process.env.VERCEL_ENV = "production";
+    try {
+      expect(() => encryptToken("gho_p")).toThrow();
+    } finally {
+      delete process.env.VERCEL_ENV;
+    }
+  });
+
   test("rejects a key of the wrong length", () => {
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(16).toString("base64");
     expect(() => encryptToken("gho_v")).toThrow();

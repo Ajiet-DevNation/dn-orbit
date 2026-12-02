@@ -2,14 +2,13 @@
 
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { lcHandleTaken } from "@/lib/access";
+import { lcHandleTaken, usnTaken } from "@/lib/access";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { checkLcOwnership } from "@/lib/lc-verify";
 import { parseProfileForm } from "@/lib/profile";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
-import { rateLimit } from "@/lib/rate-limit";
-import { isAjietUsn } from "@/lib/usn";
+import { rateLimitDb } from "@/lib/rate-limit-db";
 
 export async function submitOnboarding(formData: FormData) {
   const session = await auth();
@@ -20,7 +19,9 @@ export async function submitOnboarding(formData: FormData) {
 
   // Each submit calls LeetCode's unofficial API; don't let a loop proxy a
   // flood through our egress IP.
-  if (!rateLimit(`onboarding:user:${session.user.id}`, 10, 60_000).ok) {
+  if (
+    !(await rateLimitDb(`onboarding:user:${session.user.id}`, 10, 60_000)).ok
+  ) {
     return { error: "Too many attempts. Please wait a minute and retry." };
   }
 
@@ -71,6 +72,9 @@ export async function submitOnboarding(formData: FormData) {
 
     const { lc_username, ...profile } = parsed.data;
 
+    if (await usnTaken(profile.usn, session.user.id)) {
+      return { error: "That USN is already linked to another member." };
+    }
     if (await lcHandleTaken(lc_username, session.user.id)) {
       return {
         error: "That LeetCode username is already linked to another member.",
@@ -85,27 +89,11 @@ export async function submitOnboarding(formData: FormData) {
       if (notOwned) return { error: notOwned };
     }
 
-    // Auto-approve membership for verified AJIET students. Sign-in is already
-    // gated by the admin allowlist, and a well-formed AJIET USN (4JK…) plus a
-    // confirmed LeetCode profile is enough signal to skip the manual queue.
-    // Non-AJIET USNs stay `pending` for a one-click admin review. We never
-    // *demote* here — an already-approved user keeps their status.
-    //
-    // Only on FIRST onboarding of a pending account: a re-submitted form (the
-    // action id is in the client bundle) must not let someone an admin has
-    // since moved back to pending approve themselves again.
-    const autoApprove =
-      existingUser.status === "pending" &&
-      !existingUser.usn &&
-      isAjietUsn(profile.usn);
-
+    // No auto-approval: a USN that merely looks right proves nothing, so every
+    // new member waits in Admin → Requests for a person to approve them.
     const updatedUser = await db.user.update({
       where: { id: session.user.id },
-      data: {
-        ...profile,
-        lcUsername: lc_username,
-        ...(autoApprove ? { status: "approved" as const } : {}),
-      },
+      data: { ...profile, lcUsername: lc_username },
     });
 
     // The LeetCode handle is new: queue it for the next drain rather than

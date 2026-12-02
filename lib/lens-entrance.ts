@@ -156,6 +156,15 @@ export function dwellFocus(gallery: number, count: number): number {
   return i + t * t * (3 - 2 * t);
 }
 
+// card to glide to when scrolling stops mid-glide, or null when already resting
+export function snapCard(progress: number, count: number): number | null {
+  const { entrance, gallery } = splitPin(progress, count);
+  if (count <= 1 || entrance < 1) return null;
+  const focus = dwellFocus(gallery, count);
+  const nearest = Math.round(focus);
+  return Math.abs(focus - nearest) < 1e-6 ? null : nearest;
+}
+
 // whole-pin progress at which card k sits centred (what the arrows scroll to)
 export function progressForCard(k: number, count: number): number {
   const share = entranceShare(count);

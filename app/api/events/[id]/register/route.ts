@@ -14,6 +14,7 @@ import {
 import { SITE_URL, sendMail } from "@/lib/mail";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { mailAllowed, rateLimitDb } from "@/lib/rate-limit-db";
 import {
   type InsertOutcome,
   insertRegistration,
@@ -29,6 +30,8 @@ import { parseTeamConfig } from "@/lib/teams";
 import { parseBody, registrationBodySchema } from "@/lib/validation";
 
 type Params = { params: Promise<{ id: string }> };
+
+const ANON_REGISTRATIONS_PER_IP_PER_HOUR = 60;
 
 export async function POST(req: NextRequest, { params }: Params) {
   const { id: eventId } = await params;
@@ -123,7 +126,6 @@ export async function POST(req: NextRequest, { params }: Params) {
   const schema = parseFormSchema(event.formSchema);
   const result = validateSubmission({
     audience,
-    eventType: event.eventType,
     isMember,
     schema,
     input,
@@ -133,6 +135,18 @@ export async function POST(req: NextRequest, { params }: Params) {
       { error: "Validation failed", fields: result.errors },
       { status: 422 },
     );
+  }
+
+  // The in-memory limit above resets on every new serverless instance; this
+  // one is shared, so a script can't fill a public event's seats with fakes.
+  // Counted only for valid sign-ups. A class on one Wi-Fi IP still fits.
+  if (!session) {
+    const hourly = await rateLimitDb(
+      rateLimitKey(req, "event-register-hour"),
+      ANON_REGISTRATIONS_PER_IP_PER_HOUR,
+      60 * 60_000,
+    );
+    if (!hourly.ok) return tooManyRequests(hourly);
   }
 
   // Team events: this is step 1 only (the registrant's details). Picking a
@@ -264,6 +278,9 @@ async function parkUntilConfirmed(
     });
     return NextResponse.json({ pending: true }, { status: 202 });
   }
+
+  const mail = await mailAllowed(data.email);
+  if (!mail.ok) return tooManyRequests(mail);
 
   const { token, hash } = newConfirmToken();
   const pending = await db.pendingRegistration.create({

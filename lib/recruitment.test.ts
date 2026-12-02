@@ -35,6 +35,15 @@ describe("recruitmentApplicationSchema", () => {
     expect(r.data.linkedinUrl).toBeUndefined();
   });
 
+  test("optional links may be left out entirely", () => {
+    const { linkedinUrl: _l, xHandle: _x, ...rest } = valid;
+    const r = recruitmentApplicationSchema.safeParse(rest);
+    expect(r.success).toBe(true);
+    if (!r.success) return;
+    expect(r.data.linkedinUrl).toBeUndefined();
+    expect(r.data.xHandle).toBeUndefined();
+  });
+
   test("rejects a non-AJIET USN", () => {
     const r = recruitmentApplicationSchema.safeParse({
       ...valid,

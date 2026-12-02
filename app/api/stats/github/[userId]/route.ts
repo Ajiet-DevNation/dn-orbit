@@ -6,7 +6,8 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { fetchGitHubStats } from "@/lib/github";
 import { githubAccessToken } from "@/lib/github-token";
-import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { rateLimitDb } from "@/lib/rate-limit-db";
 import { canAccessAdmin } from "@/lib/roles";
 import { saveGithubStats } from "@/lib/statsSync";
 
@@ -73,7 +74,7 @@ export async function GET(
 
   // Cache miss: the next step calls upstream. Throttle per caller so a stale
   // row (or an upstream outage) can't turn reloads into an API flood.
-  const limit = rateLimit(
+  const limit = await rateLimitDb(
     rateLimitKey(req, "stats-github", session.user.id),
     10,
     60_000,

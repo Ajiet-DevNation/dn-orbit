@@ -1,11 +1,13 @@
 //updated
 
 import { PrismaAdapter } from "@auth/prisma-adapter";
+import type { Prisma } from "@prisma/client";
 import type { DefaultSession, Session } from "next-auth";
 import NextAuth from "next-auth";
 import type { Adapter, AdapterUser } from "next-auth/adapters";
 import GitHub from "next-auth/providers/github";
 import { cache } from "react";
+import { pickAllowlistRow, verifiedEmails } from "@/lib/allowlist";
 import { db } from "@/lib/db";
 import type { Role } from "@/lib/roles";
 import type { ApprovalStatus } from "@/lib/status";
@@ -37,7 +39,7 @@ const baseAdapter = PrismaAdapter(db) as Adapter;
 
 // ── Membership gate ──────────────────────────────────────────────────────────
 // The public can browse the site freely; sign-in is reserved for club members.
-// A user may sign in only if their GitHub login/email is on the admin-managed
+// A user may sign in only if their GitHub login/verified email is on the admin-managed
 // Allowlist. An allowlist row may carry `grantRole`, applied on FIRST sign-in
 // only — this is how the first admin of a fresh deploy gets in before any
 // admin UI exists (`prisma db seed` writes president-grant rows; see
@@ -45,44 +47,61 @@ const baseAdapter = PrismaAdapter(db) as Adapter;
 // source of truth, managed from the admin panel.
 
 // How long a JWT may keep a cached role/status before the next session access
-// re-reads it from the DB. Bounds "stale role" to this window after an admin
-// changes someone's tier, without a DB hit on every request.
-const ROLE_SYNC_MS = 30_000;
+// re-reads it from the DB. Zero: every server-side session read re-checks, so
+// a demoted or rejected admin loses access on their very next request. Cost
+// is one primary-key lookup per request (auth() is memoised per render).
+const ROLE_SYNC_MS = 0;
 
-// The allowlist row for a login/email, or null when the person isn't invited.
-// Allowlist stores normalized (lowercased) values, so exact match is enough.
+// The invite this GitHub account may use, or null when it isn't invited. An
+// invite already bound to another account id never matches (lib/allowlist.ts),
+// so a freed username or an unverified email can't borrow someone's invite.
+// Allowlist stores lowercased values; `emails` are verified and lowercased.
 async function allowlistEntry(
-  githubUsername?: string | null,
-  email?: string | null,
+  githubId: string,
+  githubUsername: string | null | undefined,
+  emails: string[],
 ) {
-  const u = githubUsername?.toLowerCase() || null;
-  const e = email?.toLowerCase() || null;
-  if (!u && !e) return null;
-
-  const or: { githubUsername?: string; email?: string }[] = [];
+  const or: Prisma.AllowlistWhereInput[] = [{ githubId }];
+  const u = githubUsername?.toLowerCase();
   if (u) or.push({ githubUsername: u });
-  if (e) or.push({ email: e });
-
-  return db.allowlist.findFirst({ where: { OR: or } });
+  if (emails.length > 0) or.push({ email: { in: emails } });
+  const rows = await db.allowlist.findMany({ where: { OR: or }, take: 20 });
+  return pickAllowlistRow(rows, githubId);
 }
 
 // Second gate (on top of the allowlist): a user an admin has rejected can no
-// longer sign in. New users (no row yet) and pending/approved users pass.
+// longer sign in. Matched by account id and verified email, never by a
+// username someone else may own now.
 async function isRejected(
-  githubUsername?: string | null,
-  email?: string | null,
+  githubId: string,
+  emails: string[],
 ): Promise<boolean> {
-  const u = githubUsername?.toLowerCase() || null;
-  const e = email?.toLowerCase() || null;
-  if (!u && !e) return false;
-  const or: object[] = [];
-  if (u) or.push({ githubUsername: { equals: u, mode: "insensitive" } });
-  if (e) or.push({ email: { equals: e, mode: "insensitive" } });
+  const or: Prisma.UserWhereInput[] = [{ githubId }];
+  for (const email of emails)
+    or.push({ email: { equals: email, mode: "insensitive" } });
   const row = await db.user.findFirst({
-    where: { OR: or },
-    select: { status: true },
+    where: { OR: or, status: "rejected" },
+    select: { id: true },
   });
-  return row?.status === "rejected";
+  return row !== null;
+}
+
+// GitHub profile with only VERIFIED emails. Auth.js's default falls back to
+// whatever /user/emails lists first, verified or not.
+async function githubProfile(accessToken: string | undefined) {
+  const headers = {
+    Authorization: `Bearer ${accessToken}`,
+    Accept: "application/vnd.github+json",
+    "User-Agent": "dn-orbit",
+  };
+  const res = await fetch("https://api.github.com/user", { headers });
+  if (!res.ok) throw new Error(`GitHub /user failed: ${res.status}`);
+  const profile = await res.json();
+  const emailsRes = await fetch("https://api.github.com/user/emails", {
+    headers,
+  });
+  const emails = emailsRes.ok ? verifiedEmails(await emailsRes.json()) : [];
+  return { ...profile, email: emails[0] ?? null, verified_emails: emails };
 }
 
 const customAdapter: Adapter = {
@@ -103,7 +122,13 @@ const customAdapter: Adapter = {
     // A grantRole on the person's allowlist row seeds their initial tier
     // (bootstrap admins). Everyone else starts as a pending AJIET student —
     // the President promotes them into membership/admin tiers from the panel.
-    const grant = (await allowlistEntry(u.githubUsername, u.email))?.grantRole;
+    // signIn has already bound the invite to this account id.
+    const grant = (
+      await db.allowlist.findUnique({
+        where: { githubId: u.githubId },
+        select: { grantRole: true },
+      })
+    )?.grantRole;
     // Merge GitHub-specific columns with Auth.js user fields the adapter expects
     const created = await db.user.create({
       data: {
@@ -152,18 +177,19 @@ const nextAuth = NextAuth({
       clientSecret: process.env.GITHUB_CLIENT_SECRET ?? "",
       authorization: {
         params: {
-          // `repo` is required so the leaderboard can count a member's PRIVATE
-          // repository activity (commits, merged PRs, stars, languages) — not
-          // just their public footprint. Classic GitHub OAuth Apps have no
-          // read-only private scope; `repo` is the only scope that unlocks
-          // private repository data, and GitHub defines it as read+write. We
-          // use it strictly read-only: lib/github.ts issues GET requests only
-          // and there is no write path anywhere in the codebase. A member's
-          // private repos are only ever read with that member's own token
-          // (see lib/github.ts → includePrivate), never via another user's.
-          // `read:user` + `user:email` cover profile and email.
-          scope: "read:user user:email repo",
+          // GITHUB_CLIENT_ID/SECRET belong to a GitHub App with read-only
+          // permissions (Contents, Pull requests, Email addresses). A GitHub
+          // App ignores this scope list; its tokens can never write, and reach
+          // private repos only where the member installed the app (the
+          // "choose private repos" link). The scopes below only matter while
+          // an old OAuth App is still configured: profile and email, never
+          // `repo`, which would grant write access.
+          scope: "read:user user:email",
         },
+      },
+      userinfo: {
+        request: ({ tokens }: { tokens: { access_token?: string } }) =>
+          githubProfile(tokens.access_token),
       },
       profile(profile) {
         return {
@@ -180,23 +206,35 @@ const nextAuth = NextAuth({
           lcUsername: null,
         };
       },
-      // No allowDangerousEmailAccountLinking: GitHub is the only provider, so
-      // linking by email has no legitimate use, and Auth.js picks the GitHub
-      // email without checking it is verified. A matching email would have
-      // attached a stranger's GitHub account to an existing member.
+      // No allowDangerousEmailAccountLinking: with one provider it only ever
+      // let a second GitHub account carrying a member's email take over that
+      // member's account.
     }),
   ],
   callbacks: {
     // Gate sign-in to allowlisted club members. Returning false aborts before
     // any user record is created and redirects the visitor to
     // /login?error=AccessDenied (mapped to ACCESS_DENIED on the login page).
-    async signIn({ user, profile }) {
-      const githubUsername =
-        (profile?.login as string | undefined) ??
-        (user as { githubUsername?: string } | undefined)?.githubUsername;
-      const email = (profile?.email as string | undefined) ?? user?.email;
-      if (!(await allowlistEntry(githubUsername, email))) return false;
-      if (await isRejected(githubUsername, email)) return false;
+    async signIn({ profile }) {
+      if (profile?.id == null) return false;
+      const githubId = String(profile.id);
+      const login = profile.login as string | undefined;
+      const emails = (profile.verified_emails as string[] | undefined) ?? [];
+      const entry = await allowlistEntry(githubId, login, emails);
+      if (!entry) return false;
+      if (await isRejected(githubId, emails)) return false;
+      if (entry.githubId === null) {
+        // First sign-in claims the invite for this account id, for good.
+        try {
+          const { count } = await db.allowlist.updateMany({
+            where: { id: entry.id, githubId: null },
+            data: { githubId },
+          });
+          if (count === 0) return false;
+        } catch {
+          return false;
+        }
+      }
       return true;
     },
     async jwt({ token, user, account, trigger }) {
@@ -224,7 +262,7 @@ const nextAuth = NextAuth({
         // in proxy.ts without ever saving a profile. The DB is the only source.
         const lastSynced = (token.roleSyncedAt as number | undefined) ?? 0;
         const force = trigger === "update";
-        if (force || Date.now() - lastSynced > ROLE_SYNC_MS) {
+        if (force || Date.now() - lastSynced >= ROLE_SYNC_MS) {
           const fresh = await db.user.findUnique({
             where: { id: token.id as string },
             select: {
@@ -252,19 +290,21 @@ const nextAuth = NextAuth({
       if (account) {
         // The token itself never goes into the JWT — nothing reads it there,
         // and the cookie is not where a repo-scoped credential should live.
-        // Persist the freshest GitHub token + granted scope back to the DB.
-        // The background leaderboard cron (lib/statsSync.ts) reads the token
-        // from the Account row, not this JWT — so when a member re-authorizes
-        // to grant `repo`, without this their next cron sync would still run on
-        // the old, public-only token and overwrite the private stats they just
-        // pulled. updateMany is a safe no-op on first sign-in (the adapter
-        // writes the same token to the row moments later) and only ever touches
-        // this user's GitHub account row.
+        // Persist the freshest GitHub token, its renewal pair and scope back
+        // to the DB. The background leaderboard cron (lib/statsSync.ts) reads
+        // the token from the Account row, not this JWT — so after a member
+        // signs in again (e.g. moving from an old write-capable OAuth token to
+        // a read-only GitHub App one) the cron must not keep the stale token.
+        // updateMany is a safe no-op on first sign-in (the adapter writes the
+        // same token to the row moments later) and only ever touches this
+        // user's GitHub account row.
         if (account.provider === "github" && token.id) {
           await db.account.updateMany({
             where: { userId: token.id as string, provider: "github" },
             data: {
               access_token: encryptToken(account.access_token) ?? null,
+              refresh_token: encryptToken(account.refresh_token) ?? null,
+              expires_at: account.expires_at ?? null,
               scope: account.scope ?? null,
             },
           });
