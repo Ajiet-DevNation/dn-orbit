@@ -26,7 +26,8 @@ export default async function AdminLayout({
           pt-14 clears the floating hamburger on small screens. */}
       <main className="dot-grid-bg relative min-h-screen md:ml-72">
         <div className="absolute inset-0 bg-black/60 pointer-events-none" />
-        <div className="relative z-10 w-full pt-14 md:pt-0">{children}</div>
+        {/* No z-index: it would trap popups opened in here under the sidebar. */}
+        <div className="relative w-full pt-14 md:pt-0">{children}</div>
       </main>
     </div>
   );
