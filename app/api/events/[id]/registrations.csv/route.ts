@@ -3,7 +3,12 @@ import { canManageEventRoster } from "@/lib/access";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseFormSchema } from "@/lib/forms";
-import { formatTeamCode, parseTeamConfig, teamStatus } from "@/lib/teams";
+import {
+  formatTeamCode,
+  parseTeamConfig,
+  TEAM_DECISION_LABEL,
+  teamStatus,
+} from "@/lib/teams";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -39,6 +44,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
             select: {
               name: true,
               code: true,
+              decision: true,
               _count: { select: { members: true } },
             },
           },
@@ -56,7 +62,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
     "Email",
     "USN",
     "Attended",
-    ...(teamConfig ? ["Team", "Team Code", "Team Members", "Team Status"] : []),
+    ...(teamConfig
+      ? ["Team", "Team Code", "Team Members", "Team Status", "Team Decision"]
+      : []),
     ...fields.map((f) => f.label),
   ];
   const rows = event.registrations.map((r) => {
@@ -75,8 +83,11 @@ export async function GET(_req: NextRequest, { params }: Params) {
               formatTeamCode(team.code),
               team._count.members,
               teamStatus(team._count.members, teamConfig),
+              team.decision
+                ? TEAM_DECISION_LABEL[team.decision].toLowerCase()
+                : "undecided",
             ]
-          : ["", "", "", "no team"]
+          : ["", "", "", "no team", ""]
         : []),
       ...fields.map((f) => responses[f.id]),
     ]

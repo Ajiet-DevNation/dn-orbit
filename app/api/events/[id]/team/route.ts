@@ -26,6 +26,7 @@ import {
   formatTeamCode,
   generateTeamCode,
   matchValueFor,
+  organizersPick,
   parseTeamConfig,
   TEAM_ERROR_KEYS,
   type TeamChoice,
@@ -158,6 +159,7 @@ async function assignTeam(
       name: true,
       code: true,
       matchValue: true,
+      decision: true,
       _count: { select: { members: true } },
       members: { orderBy: { registeredAt: "asc" }, select: { name: true } },
     },
@@ -166,6 +168,13 @@ async function assignTeam(
     return reject(
       422,
       "No team has that invite code. Check it with your teammate.",
+      TEAM_ERROR_KEYS.code,
+    );
+  // Every member was emailed the decision, so the line-up it was made on stays.
+  if (team.decision)
+    return reject(
+      409,
+      `"${team.name}" has been reviewed by the organizers and isn't taking new members.`,
       TEAM_ERROR_KEYS.code,
     );
   if (team._count.members >= config.maxSize)
@@ -329,6 +338,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     maxSize: config.maxSize,
     sizeLabel: teamSizeLabel(config),
     matchValue: team.matchValue,
+    organizersPick: organizersPick(config),
   });
   // After the response: the team is saved either way, and a slow mail API
   // shouldn't hold the spinner. sendMail never throws.

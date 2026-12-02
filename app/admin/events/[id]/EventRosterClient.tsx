@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
   type PixelColumn,
   PixelDataTable,
@@ -11,7 +11,11 @@ import { toast } from "@/components/ui/8bit-toast";
 import { useConfirm } from "@/components/ui/PixelConfirm";
 import { PixelArrow } from "@/components/ui/PixelIcons";
 import { PixelModal } from "@/components/ui/PixelModal";
-import type { TeamStatus } from "@/lib/teams";
+import {
+  TEAM_DECISION_LABEL,
+  type TeamDecision,
+  type TeamStatus,
+} from "@/lib/teams";
 import { errorMessage } from "@/lib/utils";
 
 interface RosterEntry {
@@ -37,6 +41,10 @@ interface TeamRow {
   leaderName: string | null;
   size: number;
   status: TeamStatus;
+  /** Null until an admin shortlists or waitlists the team. */
+  decision: TeamDecision | null;
+  /** Members the decision's email hasn't reached; 0 while undecided. */
+  unsent: number;
 }
 
 interface TeamsInfo {
@@ -84,6 +92,115 @@ function TeamStatusBadge({
     >
       {TEAM_STATUS_LABEL[status]}
     </span>
+  );
+}
+
+function TeamDecisionBadge({ team }: { team: TeamRow }) {
+  return (
+    <span className="inline-flex flex-wrap gap-2">
+      <span
+        className={`${badge} ${
+          team.decision === "shortlisted"
+            ? "border-brand bg-brand/10 text-brand-light"
+            : team.decision === "waitlisted"
+              ? "border-[#eab308]/60 text-[#facc15]"
+              : "border-white/15 text-zinc-500"
+        }`}
+      >
+        {team.decision ? TEAM_DECISION_LABEL[team.decision] : "UNDECIDED"}
+      </span>
+      {team.unsent > 0 && (
+        <span className={`${badge} border-red-500/50 text-red-400`}>
+          {team.unsent} NOT EMAILED
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Shortlist / waiting list / undo for one team, and resending missed emails. */
+function TeamDecisionBar({
+  team,
+  minSize,
+  busy,
+  onDecide,
+  onResend,
+}: {
+  team: TeamRow;
+  minSize: number;
+  busy: boolean;
+  onDecide: (decision: TeamDecision | null) => void;
+  onResend: () => void;
+}) {
+  const btn =
+    "retro border-2 px-3 py-2 text-[8px] transition-colors disabled:opacity-50";
+  // The server enforces this too; here it explains the disabled button.
+  const tooSmall = team.decision !== "shortlisted" && team.size < minSize;
+  return (
+    <div className="space-y-3 border-2 border-white/10 p-4">
+      <TeamDecisionBadge team={team} />
+      <div className="flex flex-wrap gap-2">
+        {team.decision !== "shortlisted" && (
+          <button
+            type="button"
+            disabled={busy || tooSmall}
+            aria-describedby={tooSmall ? "team-too-small" : undefined}
+            onClick={() => onDecide("shortlisted")}
+            className={`${btn} border-brand text-brand-light hover:bg-brand hover:text-black`}
+          >
+            SHORTLIST
+          </button>
+        )}
+        {team.decision !== "waitlisted" && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onDecide("waitlisted")}
+            className={`${btn} border-[#eab308]/60 text-[#facc15] hover:bg-[#eab308]/10`}
+          >
+            WAITING LIST
+          </button>
+        )}
+        {team.decision && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onDecide(null)}
+            className={`${btn} border-white/20 text-zinc-400 hover:border-white/40 hover:text-white`}
+          >
+            UNDO
+          </button>
+        )}
+        {team.unsent > 0 && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onResend}
+            className={`${btn} border-red-500/40 text-red-400 hover:bg-red-500/10`}
+          >
+            RESEND TO {team.unsent}
+          </button>
+        )}
+        {busy && (
+          <span
+            role="status"
+            className="retro self-center text-[8px] text-zinc-500"
+          >
+            WORKING…
+          </span>
+        )}
+      </div>
+      {tooSmall && (
+        <p
+          id="team-too-small"
+          className="font-mono text-xs tracking-normal text-[#facc15]"
+        >
+          Needs {minSize} members to be shortlisted.
+          {team.decision &&
+            " Waiting teams can't add members: UNDO first to let them."}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -202,6 +319,75 @@ export default function EventRosterClient({
   const [query, setQuery] = useState("");
   const router = useRouter();
   const { confirm, dialog } = useConfirm();
+  const [deciding, startDeciding] = useTransition();
+
+  // Every path refreshes, failures included: the decision may have been saved
+  // (or changed by another admin) even when the response was an error.
+  const callTeam = (
+    method: "PATCH" | "POST",
+    team: TeamRow,
+    body: object,
+    done: string,
+  ) =>
+    startDeciding(async () => {
+      try {
+        const res = await fetch(`/api/events/${eventId}/teams/${team.id}`, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(await errorMessage(res));
+        const { emailed, failed } = (await res.json()) as {
+          emailed: number;
+          failed: number;
+        };
+        if (failed > 0)
+          toast.error(
+            `${done}, but ${failed} of ${emailed + failed} emails failed. Use RESEND in a minute.`,
+          );
+        else toast.success(emailed > 0 ? `${done} · ${emailed} emailed` : done);
+      } catch (err) {
+        toast.error(
+          `${team.name}: ${err instanceof Error ? err.message : "unknown error"}`,
+        );
+      }
+      router.refresh();
+    });
+
+  // Shortlisting and waitlisting email real people, so both are confirmed.
+  const decide = async (team: TeamRow, decision: TeamDecision | null) => {
+    const people = `${team.size} member${team.size === 1 ? "" : "s"}`;
+    const ok = await confirm(
+      decision === null
+        ? {
+            title: "UNDO DECISION",
+            message: `Set "${team.name}" back to undecided? No email is sent, so members who were already told will not know. People can join the team again while registration is open.`,
+            confirmLabel: "UNDO",
+          }
+        : {
+            title:
+              decision === "shortlisted" ? "SHORTLIST TEAM" : "WAITING LIST",
+            message: `${decision === "shortlisted" ? `Shortlist "${team.name}"` : `Put "${team.name}" on the waiting list`}? All ${people} will be emailed, and nobody else can join the team.`,
+            confirmLabel:
+              decision === "shortlisted" ? "SHORTLIST" : "WAITING LIST",
+            danger: team.decision === "shortlisted",
+          },
+    );
+    if (!ok) return;
+    callTeam(
+      "PATCH",
+      team,
+      { decision, current: team.decision },
+      decision === "shortlisted"
+        ? "Team shortlisted"
+        : decision
+          ? "Team put on the waiting list"
+          : "Decision undone",
+    );
+  };
+
+  const resend = (team: TeamRow) =>
+    callTeam("POST", team, { decision: team.decision }, "Emails resent");
 
   const setAttended = (id: string, attended: boolean) =>
     setRegistrations((rows) =>
@@ -346,8 +532,13 @@ export default function EventRosterClient({
           ),
         },
         {
+          key: "decision",
+          header: "DECISION",
+          render: (t) => <TeamDecisionBadge team={t} />,
+        },
+        {
           key: "status",
-          header: "STATUS",
+          header: "SIZE STATUS",
           align: "right",
           render: (t) => (
             <TeamStatusBadge status={t.status} minSize={teams.minSize} />
@@ -356,6 +547,8 @@ export default function EventRosterClient({
       ]
     : [];
   const incomplete = teams?.rows.filter((t) => t.status === "incomplete");
+  const decided = (d: TeamDecision | null) =>
+    teams?.rows.filter((t) => t.decision === d).length ?? 0;
 
   const noTeam = popup?.id === NO_TEAM;
   const openRow =
@@ -391,6 +584,16 @@ export default function EventRosterClient({
                 · {teams.withoutTeam} REGISTERED WITHOUT A TEAM
               </span>
             )}
+          </span>
+          <span className="retro block text-[9px] tracking-widest text-zinc-500">
+            <span className="text-brand-light">
+              SHORTLISTED: {decided("shortlisted")}
+            </span>{" "}
+            ·{" "}
+            <span className="text-[#facc15]">
+              WAITING LIST: {decided("waitlisted")}
+            </span>{" "}
+            · UNDECIDED: {decided(null)}
           </span>
           <PixelDataTable
             data={teams.rows}
@@ -491,6 +694,15 @@ export default function EventRosterClient({
                 {present} / {members.length} PRESENT
               </span>
             </div>
+            {openRow && (
+              <TeamDecisionBar
+                team={openRow}
+                minSize={teams.minSize}
+                busy={deciding}
+                onDecide={(d) => decide(openRow, d)}
+                onResend={() => resend(openRow)}
+              />
+            )}
             {cards(members, "NOBODY HERE", leaderId)}
           </div>
         </PixelModal>

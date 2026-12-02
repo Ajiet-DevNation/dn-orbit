@@ -45,7 +45,12 @@ import {
 import { parseRegCookie, regCookieName } from "@/lib/registration-cookie";
 import { canAccessAdmin } from "@/lib/roles";
 import { languagesFromRecord } from "@/lib/stats-utils";
-import { parseTeamConfig, teamEventFull, teamSizeLabel } from "@/lib/teams";
+import {
+  openSizes,
+  parseTeamConfig,
+  teamEventFull,
+  teamSizeLabel,
+} from "@/lib/teams";
 
 export const metadata = {
   // Absolute title so the home page reads cleanly (no "%s — ORBIT" template).
@@ -176,7 +181,9 @@ export default async function V2Page() {
 
   const eventCards: EventCardData[] = events.map((e) => {
     const teamConfig = parseTeamConfig(e.teamConfig);
-    const teamSizes = e.teams.map((t) => t._count.members);
+    const teamSizes = openSizes(
+      e.teams.map((t) => ({ decision: t.decision, size: t._count.members })),
+    );
     const full =
       (e.capacity != null && e._count.registrations >= e.capacity) ||
       (teamConfig != null && teamEventFull(teamConfig, teamSizes));

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import {
+  decisionError,
   formatTeamCode,
   generateTeamCode,
   isWellFormedTeamCode,
   matchValueFor,
   normalizeTeamCode,
+  openSizes,
+  organizersPick,
   parseTeamConfig,
   sharedMatchValue,
   TEAM_CODE_LEN,
@@ -174,5 +177,37 @@ describe("team and event state", () => {
   it("labels the size range", () => {
     expect(teamSizeLabel(CTF)).toBe("4–6 members");
     expect(teamSizeLabel({ ...CTF, minSize: 3, maxSize: 3 })).toBe("3 members");
+  });
+});
+
+describe("shortlisting", () => {
+  const open = { ...CTF, maxTeams: null };
+
+  it("blocks shortlisting a team below the minimum, and nothing else", () => {
+    expect(decisionError("shortlisted", 3, open)).toContain("at least 4");
+    expect(decisionError("shortlisted", 4, open)).toBeNull();
+    expect(decisionError("waitlisted", 1, open)).toBeNull();
+    expect(decisionError(null, 1, open)).toBeNull();
+  });
+
+  it("means organizers pick only when the team count is uncapped", () => {
+    expect(organizersPick(open)).toBe(true);
+    expect(organizersPick(CTF)).toBe(false);
+  });
+
+  it("counts a decided team as having no open seat", () => {
+    const capped = { ...CTF, maxTeams: 2 };
+    const undecided = [
+      { decision: null, size: 6 },
+      { decision: null, size: 4 },
+    ];
+    expect(teamEventFull(capped, openSizes(undecided))).toBe(false);
+    const decided = undecided.map((t) => ({
+      ...t,
+      decision: "waitlisted" as const,
+    }));
+    expect(teamEventFull(capped, openSizes(decided))).toBe(true);
+    // Uncapped: a new team can always be made.
+    expect(teamEventFull(open, openSizes(decided))).toBe(false);
   });
 });

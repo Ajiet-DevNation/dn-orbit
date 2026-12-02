@@ -52,6 +52,12 @@ enum ProjectSource {
   github
 }
 
+// Organizers' call on a team (lib/teams.ts). Null on the team = undecided.
+enum TeamDecision {
+  shortlisted
+  waitlisted
+}
+
 enum EventAudience {
   members
   college
@@ -274,16 +280,19 @@ model Event {
 // ─────────────────────────────────────────────
 
 model Registration {
-  id           String   @id @default(uuid())
-  userId       String?  @map("user_id")
-  eventId      String   @map("event_id")
-  name         String
-  email        String
-  usn          String?
-  responses    Json     @default("{}")
-  attended     Boolean  @default(false)
-  registeredAt DateTime @default(now()) @map("registered_at")
-  teamId       String?  @map("team_id")
+  id                String    @id @default(uuid())
+  userId            String?   @map("user_id")
+  eventId           String    @map("event_id")
+  name              String
+  email             String
+  usn               String?
+  responses         Json      @default("{}")
+  attended          Boolean   @default(false)
+  registeredAt      DateTime  @default(now()) @map("registered_at")
+  teamId            String?   @map("team_id")
+  /// When this person was emailed their team's current decision. Cleared each
+  /// time the decision changes, so null on a decided team = not emailed yet.
+  decisionEmailedAt DateTime? @map("decision_emailed_at")
 
   user    User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
   event   Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
@@ -328,19 +337,23 @@ model PendingRegistration {
 // ─────────────────────────────────────────────
 
 model EventTeam {
-  id         String   @id @default(uuid())
-  eventId    String   @map("event_id")
+  id         String        @id @default(uuid())
+  eventId    String        @map("event_id")
   name       String
   /// Lowercased, space-collapsed name: makes names unique per event ignoring case.
-  nameKey    String   @map("name_key")
+  nameKey    String        @map("name_key")
   /// Invite code teammates type to join, stored normalized (no dash).
   code       String
   /// The answer every member shares on teamConfig.matchFieldId (e.g. branch).
-  matchValue String?  @map("match_value")
+  matchValue String?       @map("match_value")
   /// The registrant who created the team. Null once their registration is
   /// deleted: the team then has no leader.
-  leaderId   String?  @unique @map("leader_id")
-  createdAt  DateTime @default(now()) @map("created_at")
+  leaderId   String?       @unique @map("leader_id")
+  /// Null until an admin shortlists or waitlists the team; a decided team
+  /// takes no new members.
+  decision   TeamDecision?
+  decidedAt  DateTime?     @map("decided_at")
+  createdAt  DateTime      @default(now()) @map("created_at")
 
   event   Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
   members Registration[] @relation("TeamMembers")
