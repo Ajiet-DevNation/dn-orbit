@@ -13,6 +13,11 @@ export const metadata = { title: "EVENT ROSTER // ADMIN" };
 // popular event shipped megabytes into the RSC payload. Same cap as
 // /my-events; the CSV export is the complete list.
 const MAX_ROSTER_ROWS = 300;
+// Team events list members inside each team, so a row left out would hide part
+// of a team an admin is judging. Rows carry only the card's answers.
+// shortcut: 3000 members (500 full teams), load each team's members when its
+// popup opens if an event ever outgrows it.
+const MAX_TEAM_ROSTER_ROWS = 3000;
 
 const CARD_FIELD_LABEL = /\b(phone|mobile|branch|department)\b/i;
 
@@ -28,13 +33,8 @@ export default async function AdminEventRosterPage({
   const event = await db.event.findUnique({
     where: { id },
     include: {
-      registrations: {
-        orderBy: { registeredAt: "asc" },
-        take: MAX_ROSTER_ROWS,
-        include: { team: { select: { name: true } } },
-      },
       _count: { select: { registrations: true } },
-      // Team events only; at most maxTeams rows.
+      // Team events only.
       teams: {
         orderBy: { createdAt: "asc" },
         select: {
@@ -44,7 +44,7 @@ export default async function AdminEventRosterPage({
           matchValue: true,
           leaderId: true,
           leader: { select: { name: true } },
-          createdAt: true,
+          decision: true,
           _count: { select: { members: true } },
         },
       },
@@ -53,10 +53,31 @@ export default async function AdminEventRosterPage({
   if (!event) notFound();
 
   const teamConfig = parseTeamConfig(event.teamConfig);
-  // Registered (step 1) but never created or joined a team (step 2).
-  const withoutTeam = teamConfig
-    ? await db.registration.count({ where: { eventId: id, teamId: null } })
-    : 0;
+  const [roster, withoutTeam, unsent] = await Promise.all([
+    db.registration.findMany({
+      where: { eventId: id },
+      orderBy: { registeredAt: "asc" },
+      take: teamConfig ? MAX_TEAM_ROSTER_ROWS : MAX_ROSTER_ROWS,
+      include: { team: { select: { name: true } } },
+    }),
+    // Registered (step 1) but never created or joined a team (step 2).
+    teamConfig
+      ? db.registration.count({ where: { eventId: id, teamId: null } })
+      : 0,
+    // Members of decided teams the decision email hasn't reached.
+    teamConfig
+      ? db.registration.groupBy({
+          by: ["teamId"],
+          where: {
+            eventId: id,
+            decisionEmailedAt: null,
+            team: { decision: { not: null } },
+          },
+          _count: { _all: true },
+        })
+      : [],
+  ]);
+  const unsentByTeam = new Map(unsent.map((u) => [u.teamId, u._count._all]));
   const teams = teamConfig
     ? {
         withoutTeam,
@@ -76,6 +97,8 @@ export default async function AdminEventRosterPage({
           leaderName: t.leader?.name ?? null,
           size: t._count.members,
           status: teamStatus(t._count.members, teamConfig),
+          decision: t.decision,
+          unsent: unsentByTeam.get(t.id) ?? 0,
         })),
       }
     : null;
@@ -90,7 +113,7 @@ export default async function AdminEventRosterPage({
     )
     .map((f) => ({ id: f.id, label: f.label }));
 
-  const registrations = event.registrations.map((r) => {
+  const registrations = roster.map((r) => {
     const responses = (r.responses ?? {}) as Record<string, unknown>;
     return {
       id: r.id,
