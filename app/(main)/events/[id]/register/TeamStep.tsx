@@ -5,7 +5,12 @@ import { Card } from "@/components/ui/8bit-card";
 import { Input } from "@/components/ui/8bit-input";
 import { toast } from "@/components/ui/8bit-toast";
 import { PixelCheck } from "@/components/ui/PixelIcons";
-import { TEAM_ERROR_KEYS, TEAM_NAME_MAX } from "@/lib/teams";
+import {
+  TEAM_DECISION_LABEL,
+  TEAM_ERROR_KEYS,
+  TEAM_NAME_MAX,
+  type TeamDecision,
+} from "@/lib/teams";
 import { FieldCard } from "./FieldCard";
 import { ChoiceMark, choiceLabel } from "./PixelFormField";
 
@@ -22,6 +27,8 @@ export interface TeamInfo {
   maxTeams: number | null;
   /** False once every team slot is taken: joining is all that is left. */
   canCreate: boolean;
+  /** True when the organizers choose which teams compete. */
+  organizersPick: boolean;
 }
 
 /** What the register route returns for a team registration. */
@@ -203,6 +210,8 @@ export function TeamDone({
           ? ` with the same ${team.matchLabel.toLowerCase()}`
           : ""}
         .
+        {team.organizersPick &&
+          " The organizers will shortlist teams and email every member."}
       </p>
     </Card>
   );
@@ -283,6 +292,8 @@ export interface ExistingRegistration {
     name: string;
     code: string;
     size: number;
+    /** The organizers' call; null while undecided. */
+    decision: TeamDecision | null;
     /** In sign-up order; `you` marks this registrant. */
     members: { name: string; you: boolean }[];
   } | null;
@@ -323,15 +334,41 @@ export function AlreadyRegistered({
               )}
             </span>
           </div>
+          {(t.decision || team.organizersPick) && (
+            <span
+              className={`retro border-2 px-3 py-2 text-[10px] ${
+                t.decision === "shortlisted"
+                  ? "border-brand bg-brand/10 text-brand-light"
+                  : t.decision === "waitlisted"
+                    ? "border-[#eab308]/60 text-[#facc15]"
+                    : "border-white/15 text-muted-foreground"
+              }`}
+            >
+              {t.decision ? TEAM_DECISION_LABEL[t.decision] : "UNDER REVIEW"}
+            </span>
+          )}
           <TeamMembers members={t.members} />
-          <InviteCode code={t.code} />
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Teams need {team.sizeLabel}
-            {team.matchLabel
-              ? ` with the same ${team.matchLabel.toLowerCase()}`
-              : ""}
-            . Teammates register here and pick JOIN A TEAM.
-          </p>
+          {t.decision ? (
+            // The line-up is locked, so there is no code left to share.
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t.decision === "shortlisted"
+                ? "Your team has a place. See you there!"
+                : "Your team doesn't have a place right now. We'll email every member if that changes."}
+            </p>
+          ) : (
+            <>
+              <InviteCode code={t.code} />
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Teams need {team.sizeLabel}
+                {team.matchLabel
+                  ? ` with the same ${team.matchLabel.toLowerCase()}`
+                  : ""}
+                . Teammates register here and pick JOIN A TEAM.
+                {team.organizersPick &&
+                  " The organizers will shortlist teams and email every member."}
+              </p>
+            </>
+          )}
         </>
       )}
     </Card>

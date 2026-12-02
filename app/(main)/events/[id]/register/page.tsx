@@ -19,6 +19,8 @@ import {
 import {
   formatTeamCode,
   matchValueFor,
+  openSizes,
+  organizersPick,
   parseTeamConfig,
   teamEventFull,
   teamSizeLabel,
@@ -56,14 +58,18 @@ export default async function RegisterPage({
     include: {
       _count: { select: { registrations: true } },
       // Team events only; no rows otherwise. Sizes decide FULL.
-      teams: { select: { _count: { select: { members: true } } } },
+      teams: {
+        select: { decision: true, _count: { select: { members: true } } },
+      },
     },
   });
   if (event?.reviewStatus !== "approved" || !event.isPublished) notFound();
 
   const schema = parseFormSchema(event.formSchema);
   const teamConfig = parseTeamConfig(event.teamConfig);
-  const teamSizes = event.teams.map((t) => t._count.members);
+  const teamSizes = openSizes(
+    event.teams.map((t) => ({ decision: t.decision, size: t._count.members })),
+  );
 
   const audience = event.audience as EventAudience;
   const session = await auth();
@@ -99,6 +105,7 @@ export default async function RegisterPage({
             select: {
               name: true,
               code: true,
+              decision: true,
               members: {
                 orderBy: { registeredAt: "asc" },
                 select: { id: true, name: true },
@@ -138,6 +145,7 @@ export default async function RegisterPage({
                     name: mine.team.name,
                     code: formatTeamCode(mine.team.code),
                     size: mine.team.members.length,
+                    decision: mine.team.decision,
                     members: mine.team.members.map((m) => ({
                       name: m.name,
                       you: m.id === mine.id,
@@ -159,6 +167,7 @@ export default async function RegisterPage({
                 null,
               teamCount: teamSizes.length,
               maxTeams: teamConfig.maxTeams,
+              organizersPick: organizersPick(teamConfig),
               // Creating is closed once every slot is taken; joining may not be.
               canCreate:
                 teamConfig.maxTeams == null ||
@@ -171,8 +180,8 @@ export default async function RegisterPage({
       location={event.location}
       description={event.description}
       capacityLabel={
-        teamConfig?.maxTeams != null
-          ? `${teamSizes.length} / ${teamConfig.maxTeams} TEAMS · ${event._count.registrations} REGISTERED`
+        teamConfig
+          ? `${teamSizes.length}${teamConfig.maxTeams != null ? ` / ${teamConfig.maxTeams}` : ""} TEAMS · ${event._count.registrations} REGISTERED`
           : event.capacity != null
             ? `${event._count.registrations} / ${event.capacity} REGISTERED`
             : `${event._count.registrations} REGISTERED`
