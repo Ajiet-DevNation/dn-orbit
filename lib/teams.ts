@@ -210,6 +210,41 @@ export function teamEventFull(
   return !canCreate && teamSizes.every((s) => s >= config.maxSize);
 }
 
+/** With no team cap, anyone may enter and the organizers pick who competes. */
+export function organizersPick(config: TeamConfig): boolean {
+  return config.maxTeams == null;
+}
+
+// ── Shortlisting ─────────────────────────────────────────────────────────────
+
+/** Mirrors the Prisma `TeamDecision` enum; null on a team means undecided. */
+export const TEAM_DECISIONS = ["shortlisted", "waitlisted"] as const;
+export type TeamDecision = (typeof TEAM_DECISIONS)[number];
+
+export const TEAM_DECISION_LABEL: Record<TeamDecision, string> = {
+  shortlisted: "SHORTLISTED",
+  waitlisted: "WAITING LIST",
+};
+
+/** Why a team can't be given this decision, or null when it can. Only
+ *  shortlisting has a rule: the team must be big enough to compete. */
+export function decisionError(
+  to: TeamDecision | null,
+  size: number,
+  config: TeamConfig,
+): string | null {
+  if (to !== "shortlisted" || size >= config.minSize) return null;
+  return `A team needs at least ${config.minSize} members to be shortlisted (this one has ${size}).`;
+}
+
+/** Sizes for teamEventFull: a decided team takes nobody new, so it counts as
+ *  having no seat left. */
+export function openSizes(
+  teams: { decision: TeamDecision | null; size: number }[],
+): number[] {
+  return teams.map((t) => (t.decision ? Number.POSITIVE_INFINITY : t.size));
+}
+
 /** "4–6 members" or "4 members". */
 export function teamSizeLabel(config: TeamConfig): string {
   return config.minSize === config.maxSize

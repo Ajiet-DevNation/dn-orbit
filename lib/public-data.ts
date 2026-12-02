@@ -41,9 +41,11 @@ const eventsCached = unstable_cache(
         // Team events name their match question (e.g. "Branch") in the rule.
         formSchema: true,
         _count: { select: { registrations: true } },
-        // Team events only (no rows otherwise): the card shows "N / 12 TEAMS"
+        // Team events only (no rows otherwise): the card shows the team count
         // and is FULL only when no slot or seat is left.
-        teams: { select: { _count: { select: { members: true } } } },
+        teams: {
+          select: { decision: true, _count: { select: { members: true } } },
+        },
       },
     });
     return rows.map((e) => ({
@@ -52,7 +54,7 @@ const eventsCached = unstable_cache(
       registrationDeadline: e.registrationDeadline?.toISOString() ?? null,
     }));
   },
-  ["public-events-v3"],
+  ["public-events-v4"],
   { tags: [PUBLIC_TAG.events], revalidate: TTL_S },
 );
 

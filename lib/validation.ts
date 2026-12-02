@@ -2,6 +2,7 @@ import { $Enums } from "@prisma/client";
 import { z } from "zod";
 import { isSafePattern, MAX_PATTERN_LEN } from "@/lib/forms";
 import { GITHUB_USERNAME_RE } from "@/lib/recruitment";
+import { TEAM_DECISIONS } from "@/lib/teams";
 import { MAX_TECH_ITEMS, MAX_TECH_NAME_LEN } from "@/lib/tech-name";
 
 // Shared request-body schemas for the Route Handlers.
@@ -295,6 +296,19 @@ export const teamChoiceBodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), name: z.string().max(200) }),
   z.object({ action: z.literal("join"), code: z.string().max(64) }),
 ]);
+
+const teamDecisionField = z.enum(TEAM_DECISIONS).nullable();
+
+/** An admin's call on a team. `current` is what their page showed: if another
+ *  admin changed it meanwhile, the request is refused instead of emailing. */
+export const teamDecisionSchema = z
+  .object({ decision: teamDecisionField, current: teamDecisionField })
+  .refine((v) => v.decision !== v.current, "Nothing to change");
+
+/** Resend to members who missed the email about this decision. */
+export const teamResendSchema = z.object({
+  decision: z.enum(TEAM_DECISIONS),
+});
 
 export const attendanceSchema = z.object({
   registrationId: z.string().min(1).max(100),

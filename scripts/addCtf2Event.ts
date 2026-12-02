@@ -2,10 +2,11 @@
 // 2.0 event.
 //
 // ── Why a script and not the admin panel ──────────────────────────────────────
-// CTF 2.0 is a team event (lib/teams.ts): 12 team slots, 4–6 members per team,
-// every member from the same branch. The admin form has no team settings, so
-// the event's `teamConfig` can only be written here. Keeping the whole event in
-// version control also lets it be reviewed before it reaches production.
+// CTF 2.0 is a team event (lib/teams.ts): any number of teams, 4–6 members per
+// team, every member from the same branch. Admins shortlist teams in the
+// roster. The admin form has no team settings, so the event's `teamConfig` can
+// only be written here. Keeping the whole event in version control also lets it
+// be reviewed before it reaches production.
 //
 // ── Safety ───────────────────────────────────────────────────────────────────
 //  • Fixed ids: the event and its form fields have hardcoded UUIDs, so running
@@ -104,7 +105,7 @@ Rounds:
 
 Teams:
 • 4 to 6 members, all from the same branch
-• 12 team slots, first come, first served
+• Any number of teams can register. The organizers shortlist the teams that compete and email every member
 • Register yourself, then create a team and share its invite code, or join your teammate's team with theirs`;
 
 // TIMEZONE: lib/event-format.ts formats every event time in UTC, carrying the
@@ -116,7 +117,7 @@ const EVENT = createEventSchema.parse({
   eventDate: "2026-12-10T11:00:00Z",
   location: "Room 426",
   audience: "college",
-  // Seats aren't capped; the 12 team slots (teamConfig) are the limit.
+  // Neither seats nor teams are capped: admins shortlist in the roster.
   capacity: null,
   registrationDeadline: "2026-12-09T23:59:00Z",
   formSchema: FORM_SCHEMA,
@@ -125,7 +126,7 @@ const EVENT = createEventSchema.parse({
 const TEAM_CONFIG = teamConfigSchema.parse({
   minSize: 4,
   maxSize: 6,
-  maxTeams: 12,
+  maxTeams: null,
   // Every member from the same branch. Mixing was allowed 2026-11-28 to
   // 2026-11-30; see "Team branches" above for the teams made in that window.
   matchFieldId: FIELD.branch,
