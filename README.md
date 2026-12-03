@@ -38,38 +38,71 @@ Official platform for **DevNation**, a university developer club. **dn-orbit** i
 
 ```text
 app/
-  (main)/             # public + member-facing pages, shares the landing layout
+  (main)/             # public + member-facing pages (landing, events, my-events, recruitments)
+    events/
+    my-events/
+    recruitments/
+    layout.tsx
+    page.tsx
   login/              # sign-in page
   onboarding/         # first-run profile form
-  admin/              # admin-only pages (RBAC enforced)
+  admin/              # admin-only pages (RBAC enforced by proxy.ts)
+    approvals/
+    events/
+    leaderboard/
+    members/
+    projects/
+    recruitments/
+    requests/
+    settings/
+    layout.tsx
+    loading.tsx
+    page.tsx
+  actions/            # Server Actions
   api/                # Route Handlers only (no page.tsx files)
+    admin/
+    auth/
+    events/
+    projects/
+    recruitments/
+    stats/
+      github/[userId]/
+      lc/[userId]/
+    sync/
+    upload/
+    webhooks/
   layout.tsx          # root layout
+  loading.tsx
+  providers.tsx
   error.tsx           # route-level error boundary
   not-found.tsx       # 404
+  sitemap.ts
+  robots.ts
   globals.css
 
 components/
-  ui/                 # primitives — `8bit-*.tsx` are the themed ones actually used
-  layout/             # header, footer, sidebar
-  home/               # landing-page sections, modals and the orbit hero
+  ui/                 # primitives (shadcn-style: Button, Card, Badge, Input, …)
+  layout/             # Navbar, Sidebar, Shell, PageHeader
+  home/               # landing-page sections
+  auth/               # auth-related components
   admin/              # admin-panel building blocks
 
-hooks/                # shared client hooks (coverflow, modals, scroll)
-
 lib/
-  db.ts               # Prisma client singleton (import from here)
+  db.ts               # Prisma client singleton — always import from here
   auth.ts             # Auth and session helpers (session, role checks)
+  roles.ts            # role predicates (canAccessAdmin, canManageRoles)
   sync.ts             # stats drip queue
+  sync-queue.ts       # per-member TTLs and failure backoff
   validation.ts       # zod schemas shared by the Route Handlers
   utils.ts            # shared utilities
+  stats-utils.ts, leaderboard.ts, github.ts, lc-fetcher.ts, projects.ts, …
 
 prisma/
   schema.prisma       # database schema source of truth
-```
 
-Routing note: this project uses `proxy.ts` (Next.js 16's replacement for
-`middleware.ts`), and it guards only `/onboarding` and `/admin`. Every route
-under `app/api/**` performs its own auth and role checks.
+proxy.ts              # Next.js 16 middleware replacement; guards `/onboarding` and `/admin/*`.
+                      # Every route under `app/api/**` performs its own auth and role checks.
+```
 
 ---
 
