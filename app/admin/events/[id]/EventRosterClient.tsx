@@ -229,6 +229,7 @@ function MemberCard({
 }) {
   const rows: [string, string][] = [
     ["USN", r.usn],
+    ["EMAIL", r.email],
     ...fields.map((f): [string, string] => [
       f.label,
       fmtValue(r.responses[f.id]),
