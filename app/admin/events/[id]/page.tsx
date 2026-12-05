@@ -3,6 +3,9 @@ import { PixelPageHeader } from "@/components/admin/PixelPageHeader";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseFormSchema } from "@/lib/forms";
+import { proposeShortlist, rankTeams, yearGroup } from "@/lib/qualifier";
+import { windowState } from "@/lib/qualifier-locks";
+import { loadResults } from "@/lib/qualifier-results";
 import { canAccessAdmin } from "@/lib/roles";
 import {
   answerMix,
@@ -11,6 +14,7 @@ import {
   teamStatus,
 } from "@/lib/teams";
 import EventRosterClient from "./EventRosterClient";
+import { QualifierPanel, type QualifierRow } from "./QualifierPanel";
 
 export const metadata = { title: "EVENT ROSTER // ADMIN" };
 
@@ -23,6 +27,15 @@ const MAX_ROSTER_ROWS = 300;
 // shortcut: 3000 members (500 full teams), load each team's members when its
 // popup opens if an event ever outgrows it.
 const MAX_TEAM_ROSTER_ROWS = 3000;
+
+// Qualifier windows are real instants; show them on the club's clock.
+const IST = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
 
 const CARD_FIELD_LABEL = /\b(phone|mobile|branch|department|year)\b/i;
 // The answer teams are balanced on when shortlisting (CTF 2.0: year of study).
@@ -135,6 +148,35 @@ export default async function AdminEventRosterPage({
     )
     .map((f) => ({ id: f.id, label: f.label }));
 
+  // The online qualifier's ranking and proposed shortlist (lib/qualifier.ts).
+  const qualifier =
+    teamConfig && canAccessAdmin(session?.user?.role)
+      ? await db.qualifier.findUnique({ where: { eventId: id } })
+      : null;
+  let qualifierRows: QualifierRow[] = [];
+  if (qualifier && teamConfig) {
+    const ranked = rankTeams(await loadResults(id));
+    const proposal = proposeShortlist(
+      ranked,
+      qualifier.seats,
+      teamConfig.minSize,
+    );
+    const decisions = new Map(event.teams.map((t) => [t.id, t.decision]));
+    qualifierRows = ranked.map((t) => ({
+      teamId: t.id,
+      name: t.name,
+      group: yearGroup(t.years),
+      rank: t.rank,
+      score: t.score,
+      solved: t.solves.map((x) => x.lock),
+      hints: t.hints.length,
+      lastAt: t.lastAt?.toISOString() ?? null,
+      size: t.size,
+      proposal: proposal.get(t.id) ?? "waitlisted",
+      decision: decisions.get(t.id) ?? null,
+    }));
+  }
+
   const registrations = roster.map((r) => {
     const responses = (r.responses ?? {}) as Record<string, unknown>;
     return {
@@ -159,6 +201,15 @@ export default async function AdminEventRosterPage({
         title="EVENT ROSTER"
         subtitle={event.title.toUpperCase()}
       />
+      {qualifier && (
+        <QualifierPanel
+          eventId={event.id}
+          rows={qualifierRows}
+          seats={qualifier.seats}
+          state={windowState(qualifier)}
+          windowLabel={`${IST.format(qualifier.startsAt)} – ${IST.format(qualifier.endsAt)} IST`}
+        />
+      )}
       <EventRosterClient
         eventId={event.id}
         registrations={registrations}
