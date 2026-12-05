@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  answerMix,
   CODE_AS_NAME_ERROR,
   codeInName,
   decisionError,
@@ -269,5 +270,25 @@ describe("deleteTeamError", () => {
       expect(deleteTeamError({ ...team, decision }, "me")).toContain(
         "reviewed",
       );
+  });
+});
+
+describe("answerMix", () => {
+  const years = ["1st", "2nd", "3rd", "4th"];
+
+  it("counts answers in the field's option order", () => {
+    expect(answerMix(["3rd", "1st", "3rd", "3rd"], years)).toBe(
+      "1st ×1 · 3rd ×3",
+    );
+  });
+
+  it("puts unlisted and missing answers last", () => {
+    expect(answerMix(["2nd", null, "", "5th"], years)).toBe(
+      "2nd ×1 · 5th ×1 · — ×2",
+    );
+  });
+
+  it("is a dash for nobody", () => {
+    expect(answerMix([], years)).toBe("—");
   });
 });

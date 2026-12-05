@@ -4,7 +4,12 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseFormSchema } from "@/lib/forms";
 import { canAccessAdmin } from "@/lib/roles";
-import { formatTeamCode, parseTeamConfig, teamStatus } from "@/lib/teams";
+import {
+  answerMix,
+  formatTeamCode,
+  parseTeamConfig,
+  teamStatus,
+} from "@/lib/teams";
 import EventRosterClient from "./EventRosterClient";
 
 export const metadata = { title: "EVENT ROSTER // ADMIN" };
@@ -19,7 +24,9 @@ const MAX_ROSTER_ROWS = 300;
 // popup opens if an event ever outgrows it.
 const MAX_TEAM_ROSTER_ROWS = 3000;
 
-const CARD_FIELD_LABEL = /\b(phone|mobile|branch|department)\b/i;
+const CARD_FIELD_LABEL = /\b(phone|mobile|branch|department|year)\b/i;
+// The answer teams are balanced on when shortlisting (CTF 2.0: year of study).
+const YEAR_FIELD_LABEL = /\byear\b/i;
 
 export default async function AdminEventRosterPage({
   params,
@@ -53,6 +60,10 @@ export default async function AdminEventRosterPage({
   if (!event) notFound();
 
   const teamConfig = parseTeamConfig(event.teamConfig);
+  const schema = parseFormSchema(event.formSchema);
+  const yearField = teamConfig
+    ? schema.find((f) => YEAR_FIELD_LABEL.test(f.label))
+    : undefined;
   const [roster, withoutTeam, unsent] = await Promise.all([
     db.registration.findMany({
       where: { eventId: id },
@@ -78,6 +89,15 @@ export default async function AdminEventRosterPage({
       : [],
   ]);
   const unsentByTeam = new Map(unsent.map((u) => [u.teamId, u._count._all]));
+  const yearsByTeam = new Map<string, unknown[]>();
+  if (yearField)
+    for (const r of roster) {
+      if (!r.teamId) continue;
+      const answer = (r.responses as Record<string, unknown> | null)?.[
+        yearField.id
+      ];
+      yearsByTeam.set(r.teamId, [...(yearsByTeam.get(r.teamId) ?? []), answer]);
+    }
   const teams = teamConfig
     ? {
         withoutTeam,
@@ -85,9 +105,8 @@ export default async function AdminEventRosterPage({
         maxSize: teamConfig.maxSize,
         maxTeams: teamConfig.maxTeams,
         matchLabel:
-          parseFormSchema(event.formSchema).find(
-            (f) => f.id === teamConfig.matchFieldId,
-          )?.label ?? null,
+          schema.find((f) => f.id === teamConfig.matchFieldId)?.label ?? null,
+        yearLabel: yearField?.label ?? null,
         rows: event.teams.map((t) => ({
           id: t.id,
           name: t.name,
@@ -99,6 +118,9 @@ export default async function AdminEventRosterPage({
           status: teamStatus(t._count.members, teamConfig),
           decision: t.decision,
           unsent: unsentByTeam.get(t.id) ?? 0,
+          years: yearField
+            ? answerMix(yearsByTeam.get(t.id) ?? [], yearField.options ?? [])
+            : null,
         })),
       }
     : null;
@@ -106,7 +128,7 @@ export default async function AdminEventRosterPage({
   // The few answers a member card shows; everything else is in the CSV.
   // shortcut: picks fields by label (phone/branch), add a "show on roster
   // card" flag to the form builder if events need other fields on the card.
-  const cardFields = parseFormSchema(event.formSchema)
+  const cardFields = schema
     .filter(
       (f) =>
         f.id === teamConfig?.matchFieldId || CARD_FIELD_LABEL.test(f.label),

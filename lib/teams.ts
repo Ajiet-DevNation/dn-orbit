@@ -282,6 +282,25 @@ export function openSizes(
   return teams.map((t) => (t.decision ? Number.POSITIVE_INFINITY : t.size));
 }
 
+// "1st ×1 · 3rd ×3": a team's spread on one answer (year), for the roster
+export function answerMix(values: unknown[], order: string[]): string {
+  const counts = new Map<string, number>();
+  for (const v of values) {
+    const key = v == null || v === "" ? "—" : String(v);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  if (counts.size === 0) return "—";
+  const rank = (k: string) => {
+    if (k === "—") return Number.POSITIVE_INFINITY;
+    const i = order.indexOf(k);
+    return i === -1 ? order.length : i;
+  };
+  return [...counts]
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([k, n]) => `${k} ×${n}`)
+    .join(" · ");
+}
+
 /** "4–6 members" or "4 members". */
 export function teamSizeLabel(config: TeamConfig): string {
   return config.minSize === config.maxSize

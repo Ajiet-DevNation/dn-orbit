@@ -45,6 +45,8 @@ interface TeamRow {
   decision: TeamDecision | null;
   /** Members the decision's email hasn't reached; 0 while undecided. */
   unsent: number;
+  /** Members per year of study, e.g. "1st ×1 · 3rd ×3"; null with no year field. */
+  years: string | null;
 }
 
 interface TeamsInfo {
@@ -53,6 +55,8 @@ interface TeamsInfo {
   maxTeams: number | null;
   /** Label of the field all members share (e.g. "Branch"), or null. */
   matchLabel: string | null;
+  /** Label of the year-of-study field, or null when the form has none. */
+  yearLabel: string | null;
   /** Registrants who never created or joined a team. */
   withoutTeam: number;
   rows: TeamRow[];
@@ -519,6 +523,19 @@ export default function EventRosterClient({
                 header: teams.matchLabel.toUpperCase(),
                 render: (t: TeamRow) => (
                   <span className="text-white/70">{t.matchValue}</span>
+                ),
+              },
+            ]
+          : []),
+        ...(teams.yearLabel
+          ? [
+              {
+                key: "years",
+                header: "YEARS",
+                render: (t: TeamRow) => (
+                  <span className="whitespace-nowrap text-white/70">
+                    {t.years}
+                  </span>
                 ),
               },
             ]
