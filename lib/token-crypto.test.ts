@@ -36,7 +36,11 @@ describe("token-crypto", () => {
   test("tampering or a wrong key yields null, not garbage", () => {
     process.env.TOKEN_ENCRYPTION_KEY = KEY;
     const enc = encryptToken("gho_z") as string;
-    const flipped = `${enc.slice(0, -2)}${enc.endsWith("A") ? "B" : "A"}${enc.slice(-1)}`;
+    // Swap the second-to-last character for a different one: deciding by the
+    // last character left the token unchanged about 1 run in 64.
+    const at = enc.length - 2;
+    const flipped = `${enc.slice(0, at)}${enc[at] === "A" ? "B" : "A"}${enc.slice(at + 1)}`;
+    expect(flipped).not.toBe(enc);
     expect(decryptToken(flipped)).toBeNull();
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("base64");
     expect(decryptToken(enc)).toBeNull();
