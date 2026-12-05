@@ -23,6 +23,8 @@ import {
 } from "@/lib/registration-cookie";
 import { teamRegistrationMail } from "@/lib/team-mail";
 import {
+  CODE_AS_NAME_ERROR,
+  codeInName,
   formatTeamCode,
   generateTeamCode,
   matchValueFor,
@@ -92,6 +94,16 @@ async function assignTeam(
   if (reg.teamId) return reject(409, "You're already in a team");
 
   if (choice.action === "create") {
+    // The shape check (teamNameError) misses a code typed without its dash.
+    const typedCode = codeInName(choice.name);
+    if (
+      typedCode &&
+      (await tx.eventTeam.findUnique({
+        where: { eventId_code: { eventId, code: typedCode } },
+        select: { id: true },
+      }))
+    )
+      return reject(422, CODE_AS_NAME_ERROR, TEAM_ERROR_KEYS.name);
     if (config.maxTeams != null) {
       const teams = await tx.eventTeam.count({ where: { eventId } });
       if (teams >= config.maxTeams)

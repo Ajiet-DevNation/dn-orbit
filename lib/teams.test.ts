@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
+  CODE_AS_NAME_ERROR,
+  codeInName,
   decisionError,
   formatTeamCode,
   generateTeamCode,
@@ -69,6 +71,37 @@ describe("team names", () => {
 
   it("compares names ignoring case and spacing", () => {
     expect(teamNameKey(" Byte   ME ")).toBe(teamNameKey("byte me"));
+  });
+
+  it("refuses a name written like an invite code", () => {
+    expect(teamNameError("FB2X-YRBS")).toBe(CODE_AS_NAME_ERROR);
+    expect(teamNameError(" fb2x-yrbs ")).toBe(CODE_AS_NAME_ERROR);
+    expect(teamNameError(formatTeamCode(generateTeamCode()))).toBe(
+      CODE_AS_NAME_ERROR,
+    );
+  });
+
+  it("keeps names that only resemble a code", () => {
+    // Undashed or spaced: only a real code of the event is refused (route).
+    expect(teamNameError("Hack4Fun")).toBeNull();
+    expect(teamNameError("Team Ruby")).toBeNull();
+    // O, I, L, 0 and 1 never appear in codes.
+    expect(teamNameError("Code-Lion")).toBeNull();
+    expect(teamNameError("FB2X-YRBS2")).toBeNull();
+  });
+});
+
+describe("codeInName", () => {
+  it("reads a code typed as a name, however it is spaced", () => {
+    expect(codeInName("FB2X-YRBS")).toBe("FB2XYRBS");
+    expect(codeInName("fb2x yrbs")).toBe("FB2XYRBS");
+    expect(codeInName("FB2XYRBS")).toBe("FB2XYRBS");
+  });
+
+  it("is null for names that can't be a code", () => {
+    expect(codeInName("Byte Me")).toBeNull();
+    expect(codeInName("Code-Lion")).toBeNull();
+    expect(codeInName("FB2X-YRBS2")).toBeNull();
   });
 });
 
