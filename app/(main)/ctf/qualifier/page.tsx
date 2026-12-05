@@ -1,0 +1,169 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { LOCKS, TOTAL_POINTS, windowState } from "@/lib/qualifier-locks";
+import { currentPlayer, currentQualifier } from "@/lib/qualifier-player";
+import { boardFor } from "@/lib/qualifier-results";
+import { Countdown } from "./Countdown";
+import { HubClient } from "./HubClient";
+import { PlayLinkForm } from "./PlayLinkForm";
+import { Panel, QualifierShell, VaultLine } from "./QualifierShell";
+
+export const metadata: Metadata = {
+  title: "Pre-Flight Clearance · CTF 2.0 qualifier",
+  robots: { index: false },
+};
+
+// The window is a real instant, shown in IST (the club's clock). Not
+// formatEventDateTime: event times are stored as wall clock in UTC.
+const IST = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+const RULES = [
+  "Play as a team. Any member can capture a lock for the whole team.",
+  "Flags look like DN{...}. Some locks want a word instead: the lock says which.",
+  "Your puzzles and flags are made for your team only. Another team's answer won't work for you.",
+  "Any tool is allowed: Google, calculators, online decoders, AI.",
+  "Don't attack this website. No lock needs it, and a team that does is out.",
+  "Each lock has one hint. It costs 20% of that lock's points.",
+  "Wrong answers cost nothing, up to 10 tries a minute per lock.",
+  "Ties go to the team that reached its score first.",
+];
+
+export default async function QualifierHub({
+  searchParams,
+}: {
+  searchParams: Promise<{ link?: string }>;
+}) {
+  const { link } = await searchParams;
+  const q = await currentQualifier();
+  if (!q)
+    return (
+      <QualifierShell title="THE PERIMETER IS DOWN">
+        <Panel>
+          <VaultLine>NO QUALIFIER IS RUNNING. VAULT IS NAPPING.</VaultLine>
+        </Panel>
+      </QualifierShell>
+    );
+
+  const state = windowState(q);
+  const player = await currentPlayer(q.eventId);
+  const locks = LOCKS.filter((l) => q.locks.includes(l.n));
+  const windowLabel = `${IST.format(q.startsAt)} to ${IST.format(q.endsAt)} IST`;
+  const registerHref = `/events/${q.eventId}/register`;
+
+  const intro = (
+    <>
+      VAULT&apos;s outer firewall is up. Break its {locks.length} locks to earn
+      one of the {q.seats} launch slots at {q.eventTitle}. Open {windowLabel}.
+    </>
+  );
+
+  if (!player?.team)
+    return (
+      <QualifierShell title="REGISTERED TEAMS ONLY" subtitle={intro}>
+        {link === "expired" && (
+          <p
+            role="alert"
+            className="border-2 border-red-500/40 bg-red-500/[0.06] p-3 text-xs text-red-300"
+          >
+            That play link is used up or expired. Ask for a new one below.
+          </p>
+        )}
+        <Panel>
+          <VaultLine>
+            {player
+              ? "YOU HAVE NO CREW. VAULT DOES NOT TALK TO LONE PILOTS."
+              : "UNKNOWN DEVICE. STATE YOUR BUSINESS."}
+          </VaultLine>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {player
+              ? "You're registered but not in a team yet. Create or join one first."
+              : "The qualifier is for teams registered for CTF 2.0. Open this page on the device you registered with."}{" "}
+            <Link href={registerHref} className="text-brand-light underline">
+              Go to registration
+            </Link>
+          </p>
+          {!player && state !== "closed" && <PlayLinkForm />}
+        </Panel>
+      </QualifierShell>
+    );
+
+  const team = player.team;
+  const subtitle = (
+    <div className="flex flex-col gap-2">
+      <p>{intro}</p>
+      <p className="retro text-[10px] text-white">
+        CREW: {team.name} · {team.size} MEMBER{team.size === 1 ? "" : "S"}
+      </p>
+      {state === "before" && (
+        <Countdown to={q.startsAt.toISOString()} label="OPENS IN" />
+      )}
+      {state === "open" && (
+        <Countdown to={q.endsAt.toISOString()} label="CLOSES IN" />
+      )}
+      {team.size < q.teamConfig.minSize && (
+        <p className="text-xs text-[#facc15]">
+          Your team has {team.size} of the {q.teamConfig.minSize} members it
+          needs to be picked. You can still play; bring teammates in before
+          registration closes.
+        </p>
+      )}
+    </div>
+  );
+
+  if (state === "before")
+    return (
+      <QualifierShell title="THE PERIMETER IS SEALED" subtitle={subtitle}>
+        <Panel label="RULES">
+          <ol className="flex list-decimal flex-col gap-2 pl-5 text-xs leading-relaxed text-muted-foreground">
+            {RULES.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ol>
+        </Panel>
+        <Panel label={`THE LOCKS · ${TOTAL_POINTS} PTS`}>
+          {locks.map((l) => (
+            <p key={l.n} className="retro text-[10px] text-white/80">
+              {String(l.n).padStart(2, "0")} · {l.title} · {l.points} PTS
+            </p>
+          ))}
+          <VaultLine>
+            PERIMETER SEALED. COME BACK WHEN THE CLOCK SAYS SO.
+          </VaultLine>
+        </Panel>
+      </QualifierShell>
+    );
+
+  const board = await boardFor(q, team.id);
+  return (
+    <QualifierShell
+      title={state === "open" ? "BREAK THE PERIMETER" : "PERIMETER RESEALED"}
+      subtitle={subtitle}
+    >
+      {state === "closed" && (
+        <Panel>
+          <VaultLine>
+            PERIMETER RESEALED. VAULT WILL REVIEW YOUR FILE.
+          </VaultLine>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            The qualifier is over. Every member of your team gets the result by
+            email.
+          </p>
+        </Panel>
+      )}
+      <HubClient locks={locks} initial={board} open={state === "open"} />
+      <Panel label="RULES">
+        <ol className="flex list-decimal flex-col gap-2 pl-5 text-xs leading-relaxed text-muted-foreground">
+          {RULES.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ol>
+      </Panel>
+    </QualifierShell>
+  );
+}

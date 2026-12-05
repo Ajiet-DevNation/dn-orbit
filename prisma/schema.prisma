@@ -267,6 +267,8 @@ model Event {
   teams                EventTeam[]
   /// Anonymous sign-ups awaiting email confirmation (lib/register.ts).
   pendingRegistrations PendingRegistration[]
+  /// The online qualifier that picks this event's teams, if any.
+  qualifier            Qualifier?
 
   @@index([createdBy])
   @@index([reviewStatus, isPublished, eventDate])
@@ -294,11 +296,13 @@ model Registration {
   /// time the decision changes, so null on a decided team = not emailed yet.
   decisionEmailedAt DateTime? @map("decision_emailed_at")
 
-  user    User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
-  event   Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  team    EventTeam? @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  user            User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  event           Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  team            EventTeam?       @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
   /// The team this registrant created and leads, if any.
-  ledTeam EventTeam? @relation("TeamLeader")
+  ledTeam         EventTeam?       @relation("TeamLeader")
+  qualifierSolves QualifierSolve[]
+  qualifierLinks  QualifierLink[]
 
   @@unique([eventId, email])
   @@index([userId])
@@ -355,13 +359,84 @@ model EventTeam {
   decidedAt  DateTime?     @map("decided_at")
   createdAt  DateTime      @default(now()) @map("created_at")
 
-  event   Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  members Registration[] @relation("TeamMembers")
-  leader  Registration?  @relation("TeamLeader", fields: [leaderId], references: [id], onDelete: SetNull)
+  event           Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  members         Registration[]   @relation("TeamMembers")
+  leader          Registration?    @relation("TeamLeader", fields: [leaderId], references: [id], onDelete: SetNull)
+  qualifierSolves QualifierSolve[]
+  qualifierHints  QualifierHint[]
 
   @@unique([eventId, code])
   @@unique([eventId, nameKey])
   @@map("event_teams")
+}
+
+// ─────────────────────────────────────────────
+// QUALIFIER (online mini CTF that picks a team event's teams; lib/qualifier.ts)
+// ─────────────────────────────────────────────
+
+/// When the qualifier runs. Written by scripts/setupQualifier.ts.
+model Qualifier {
+  eventId  String   @id @map("event_id")
+  startsAt DateTime @map("starts_at")
+  endsAt   DateTime @map("ends_at")
+  /// Teams picked from the ranking.
+  seats    Int      @default(12)
+  /// Locks that are live; a lock not ready in time is left out.
+  locks    Int[]    @default([1, 2, 3, 4, 5])
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@map("qualifiers")
+}
+
+/// A lock a team captured. One per team per lock.
+model QualifierSolve {
+  id         String   @id @default(uuid())
+  teamId     String   @map("team_id")
+  lock       Int
+  points     Int
+  solvedAt   DateTime @default(now()) @map("solved_at")
+  /// The member who captured it; null once removed, or for an admin grant.
+  solvedById String?  @map("solved_by")
+  /// Given by an admin (a puzzle bug), not captured.
+  granted    Boolean  @default(false)
+
+  team     EventTeam     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  solvedBy Registration? @relation(fields: [solvedById], references: [id], onDelete: SetNull)
+
+  @@unique([teamId, lock])
+  @@index([solvedById])
+  @@map("qualifier_solves")
+}
+
+/// A hint a team took; it costs points whether or not they capture the lock.
+model QualifierHint {
+  id      String   @id @default(uuid())
+  teamId  String   @map("team_id")
+  lock    Int
+  cost    Int
+  takenAt DateTime @default(now()) @map("taken_at")
+
+  team EventTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, lock])
+  @@map("qualifier_hints")
+}
+
+/// Emailed single-use link that lets a registrant play on another device.
+model QualifierLink {
+  id             String    @id @default(uuid())
+  registrationId String    @map("registration_id")
+  /// sha256 of the emailed token; the token itself is never stored.
+  tokenHash      String    @unique @map("token_hash")
+  expiresAt      DateTime  @map("expires_at")
+  usedAt         DateTime? @map("used_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+
+  @@index([registrationId])
+  @@map("qualifier_links")
 }
 
 // ─────────────────────────────────────────────

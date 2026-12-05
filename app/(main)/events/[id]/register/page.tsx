@@ -8,8 +8,9 @@ import {
   formatEventDateTime,
   formatEventTime,
 } from "@/lib/event-format";
-import { registrationClosesAt } from "@/lib/event-order";
+import { registrationClosed } from "@/lib/event-order";
 import { type EventAudience, parseFormSchema } from "@/lib/forms";
+import { windowState } from "@/lib/qualifier-locks";
 import { CONFIRM_NOTICES } from "@/lib/register";
 import {
   myRegistrationWhere,
@@ -17,6 +18,7 @@ import {
   regCookieName,
 } from "@/lib/registration-cookie";
 import {
+  deleteTeamError,
   formatTeamCode,
   matchValueFor,
   openSizes,
@@ -57,6 +59,7 @@ export default async function RegisterPage({
     where: { id },
     include: {
       _count: { select: { registrations: true } },
+      qualifier: { select: { startsAt: true, endsAt: true } },
       // Team events only; no rows otherwise. Sizes decide FULL.
       teams: {
         select: { decision: true, _count: { select: { members: true } } },
@@ -105,6 +108,7 @@ export default async function RegisterPage({
             select: {
               name: true,
               code: true,
+              leaderId: true,
               decision: true,
               members: {
                 orderBy: { registeredAt: "asc" },
@@ -116,10 +120,26 @@ export default async function RegisterPage({
       })
     : null;
 
+  const deadlinePassed = registrationClosed(event);
+  const qualifierWindow = event.qualifier ? windowState(event.qualifier) : null;
+  const qualifierState = qualifierWindow === "closed" ? null : qualifierWindow;
   const closed =
     (event.capacity != null && event._count.registrations >= event.capacity) ||
     (teamConfig != null && teamEventFull(teamConfig, teamSizes)) ||
-    new Date() > registrationClosesAt(event);
+    deadlinePassed;
+  // Only the leader hears why their team can't be deleted; a decided team's
+  // card already says it is locked.
+  const deleteError =
+    mine?.team && mine.team.leaderId === mine.id && !deadlinePassed
+      ? deleteTeamError(
+          {
+            leaderId: mine.team.leaderId,
+            decision: mine.team.decision,
+            size: mine.team.members.length,
+          },
+          mine.id,
+        )
+      : undefined;
 
   return (
     <RegistrationForm
@@ -146,6 +166,9 @@ export default async function RegisterPage({
                     code: formatTeamCode(mine.team.code),
                     size: mine.team.members.length,
                     decision: mine.team.decision,
+                    canDelete: deleteError === null,
+                    deleteNote:
+                      deleteError && !mine.team.decision ? deleteError : null,
                     members: mine.team.members.map((m) => ({
                       name: m.name,
                       you: m.id === mine.id,
@@ -168,6 +191,7 @@ export default async function RegisterPage({
               teamCount: teamSizes.length,
               maxTeams: teamConfig.maxTeams,
               organizersPick: organizersPick(teamConfig),
+              qualifier: qualifierState,
               // Creating is closed once every slot is taken; joining may not be.
               canCreate:
                 teamConfig.maxTeams == null ||

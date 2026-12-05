@@ -114,12 +114,12 @@ const EVENT = createEventSchema.parse({
   title: "Capture The Flag 2.0",
   description: DESCRIPTION,
   eventType: "CAPTURE_THE_FLAG",
-  eventDate: "2026-12-10T11:00:00Z",
+  eventDate: "2026-12-11T11:00:00Z",
   location: "Room 426",
   audience: "college",
   // Neither seats nor teams are capped: admins shortlist in the roster.
   capacity: null,
-  registrationDeadline: "2026-12-09T23:59:00Z",
+  registrationDeadline: "2026-12-09T17:00:00Z",
   formSchema: FORM_SCHEMA,
 });
 

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { orderForDisplay, registrationClosesAt } from "./event-order";
+import {
+  orderForDisplay,
+  registrationClosed,
+  registrationClosesAt,
+} from "./event-order";
 
 // `now` is always injected so these assertions do not rot as the clock moves.
 const NOW = new Date("2026-07-30T12:00:00.000Z");
@@ -99,5 +103,38 @@ describe("registrationClosesAt", () => {
     expect(
       registrationClosesAt({ eventDate, registrationDeadline: late }),
     ).toEqual(eventDate);
+  });
+});
+
+describe("registrationClosed", () => {
+  // Stored as the organizer's IST wall clock carried in UTC (event-format.ts):
+  // "5 PM on Dec 9" is saved as 17:00Z and means 11:30Z in real time.
+  const event = {
+    eventDate: new Date("2026-12-11T11:00:00.000Z"),
+    registrationDeadline: new Date("2026-12-09T17:00:00.000Z"),
+  };
+
+  it("closes at the IST time the page shows, not 5.5 hours later", () => {
+    expect(registrationClosed(event, new Date("2026-12-09T11:29:59Z"))).toBe(
+      false,
+    );
+    expect(registrationClosed(event, new Date("2026-12-09T11:30:01Z"))).toBe(
+      true,
+    );
+    // The old check stayed open until 17:00Z (10:30 PM IST).
+    expect(registrationClosed(event, new Date("2026-12-09T16:00:00Z"))).toBe(
+      true,
+    );
+  });
+
+  it("closes at the event start when there is no deadline", () => {
+    const noDeadline = { ...event, registrationDeadline: null };
+    // 11:00 AM IST on Dec 11 = 05:30Z.
+    expect(
+      registrationClosed(noDeadline, new Date("2026-12-11T05:29:00Z")),
+    ).toBe(false);
+    expect(
+      registrationClosed(noDeadline, new Date("2026-12-11T05:31:00Z")),
+    ).toBe(true);
   });
 });

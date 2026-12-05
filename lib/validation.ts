@@ -297,6 +297,44 @@ export const teamChoiceBodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("join"), code: z.string().max(64) }),
 ]);
 
+/** A leader deleting their team. `code` is the team their page showed, so a
+ *  stale tab can't delete a team made since in another one. */
+export const teamDeleteSchema = z.object({ code: z.string().max(64) });
+
+// ── CTF qualifier (lib/qualifier.ts) ─────────────────────────────────────────
+
+const qualifierLock = z.number().int().min(1).max(5);
+
+export const qualifierSubmitSchema = z.object({
+  lock: qualifierLock,
+  answer: z.string().min(1).max(200),
+});
+
+export const qualifierHintSchema = z.object({ lock: qualifierLock });
+
+export const qualifierDockingSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("start") }),
+  z.object({
+    action: z.literal("finish"),
+    token: z.string().max(2000),
+    presses: z.array(z.number()).max(200),
+  }),
+]);
+
+export const qualifierTerminalSchema = z.object({
+  cwd: z.string().max(64),
+  line: z.string().max(200),
+});
+
+export const qualifierLinkSchema = z.object({
+  email: z.string().trim().email().max(254),
+});
+
+export const qualifierGrantSchema = z.object({
+  teamId: z.string().min(1).max(100),
+  lock: qualifierLock,
+});
+
 const teamDecisionField = z.enum(TEAM_DECISIONS).nullable();
 
 /** An admin's call on a team. `current` is what their page showed: if another

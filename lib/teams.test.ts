@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import {
+  answerMix,
+  CODE_AS_NAME_ERROR,
+  codeInName,
   decisionError,
+  deleteTeamError,
   formatTeamCode,
   generateTeamCode,
   isWellFormedTeamCode,
@@ -69,6 +73,37 @@ describe("team names", () => {
 
   it("compares names ignoring case and spacing", () => {
     expect(teamNameKey(" Byte   ME ")).toBe(teamNameKey("byte me"));
+  });
+
+  it("refuses a name written like an invite code", () => {
+    expect(teamNameError("FB2X-YRBS")).toBe(CODE_AS_NAME_ERROR);
+    expect(teamNameError(" fb2x-yrbs ")).toBe(CODE_AS_NAME_ERROR);
+    expect(teamNameError(formatTeamCode(generateTeamCode()))).toBe(
+      CODE_AS_NAME_ERROR,
+    );
+  });
+
+  it("keeps names that only resemble a code", () => {
+    // Undashed or spaced: only a real code of the event is refused (route).
+    expect(teamNameError("Hack4Fun")).toBeNull();
+    expect(teamNameError("Team Ruby")).toBeNull();
+    // O, I, L, 0 and 1 never appear in codes.
+    expect(teamNameError("Code-Lion")).toBeNull();
+    expect(teamNameError("FB2X-YRBS2")).toBeNull();
+  });
+});
+
+describe("codeInName", () => {
+  it("reads a code typed as a name, however it is spaced", () => {
+    expect(codeInName("FB2X-YRBS")).toBe("FB2XYRBS");
+    expect(codeInName("fb2x yrbs")).toBe("FB2XYRBS");
+    expect(codeInName("FB2XYRBS")).toBe("FB2XYRBS");
+  });
+
+  it("is null for names that can't be a code", () => {
+    expect(codeInName("Byte Me")).toBeNull();
+    expect(codeInName("Code-Lion")).toBeNull();
+    expect(codeInName("FB2X-YRBS2")).toBeNull();
   });
 });
 
@@ -209,5 +244,51 @@ describe("shortlisting", () => {
     expect(teamEventFull(capped, openSizes(decided))).toBe(true);
     // Uncapped: a new team can always be made.
     expect(teamEventFull(open, openSizes(decided))).toBe(false);
+  });
+});
+
+describe("deleteTeamError", () => {
+  const team = { leaderId: "me", decision: null, size: 1 };
+
+  it("lets the leader delete a team nobody has joined yet", () => {
+    expect(deleteTeamError(team, "me")).toBeNull();
+  });
+
+  it("refuses anyone but the leader", () => {
+    expect(deleteTeamError(team, "someone")).toContain("leader");
+    expect(deleteTeamError({ ...team, leaderId: null }, "me")).toContain(
+      "leader",
+    );
+  });
+
+  it("refuses once a teammate has joined", () => {
+    expect(deleteTeamError({ ...team, size: 2 }, "me")).toContain("joined");
+  });
+
+  it("refuses once the organizers have decided", () => {
+    for (const decision of ["shortlisted", "waitlisted"] as const)
+      expect(deleteTeamError({ ...team, decision }, "me")).toContain(
+        "reviewed",
+      );
+  });
+});
+
+describe("answerMix", () => {
+  const years = ["1st", "2nd", "3rd", "4th"];
+
+  it("counts answers in the field's option order", () => {
+    expect(answerMix(["3rd", "1st", "3rd", "3rd"], years)).toBe(
+      "1st ×1 · 3rd ×3",
+    );
+  });
+
+  it("puts unlisted and missing answers last", () => {
+    expect(answerMix(["2nd", null, "", "5th"], years)).toBe(
+      "2nd ×1 · 5th ×1 · — ×2",
+    );
+  });
+
+  it("is a dash for nobody", () => {
+    expect(answerMix([], years)).toBe("—");
   });
 });

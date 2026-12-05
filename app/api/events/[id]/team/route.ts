@@ -1,7 +1,8 @@
 // Step 2 of a team event (lib/teams.ts): the registrant creates a team or joins
 // one with its invite code. Step 1, POST ../register, saved their details and
 // gave this browser the registration cookie; that cookie (or the signed-in
-// account) is what says whose registration gets the team.
+// account) is what says whose registration gets the team. DELETE lets a leader
+// undo a team made by mistake, back to the create-or-join step.
 
 import { Prisma } from "@prisma/client";
 import { cookies } from "next/headers";
@@ -10,12 +11,13 @@ import { logAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatEventDateLong, formatEventTime } from "@/lib/event-format";
-import { registrationClosesAt } from "@/lib/event-order";
+import { registrationClosed } from "@/lib/event-order";
 import { parseFormSchema } from "@/lib/forms";
 import { SITE_URL, sendMail } from "@/lib/mail";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
 import { mailAllowed } from "@/lib/rate-limit-db";
+import { isLockTimeout } from "@/lib/register";
 import {
   myRegistrationWhere,
   parseRegCookie,
@@ -23,9 +25,13 @@ import {
 } from "@/lib/registration-cookie";
 import { teamRegistrationMail } from "@/lib/team-mail";
 import {
+  CODE_AS_NAME_ERROR,
+  codeInName,
+  deleteTeamError,
   formatTeamCode,
   generateTeamCode,
   matchValueFor,
+  normalizeTeamCode,
   organizersPick,
   parseTeamConfig,
   TEAM_ERROR_KEYS,
@@ -35,7 +41,11 @@ import {
   teamSizeLabel,
   validateTeamChoice,
 } from "@/lib/teams";
-import { parseBody, teamChoiceBodySchema } from "@/lib/validation";
+import {
+  parseBody,
+  teamChoiceBodySchema,
+  teamDeleteSchema,
+} from "@/lib/validation";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -92,6 +102,16 @@ async function assignTeam(
   if (reg.teamId) return reject(409, "You're already in a team");
 
   if (choice.action === "create") {
+    // The shape check (teamNameError) misses a code typed without its dash.
+    const typedCode = codeInName(choice.name);
+    if (
+      typedCode &&
+      (await tx.eventTeam.findUnique({
+        where: { eventId_code: { eventId, code: typedCode } },
+        select: { id: true },
+      }))
+    )
+      return reject(422, CODE_AS_NAME_ERROR, TEAM_ERROR_KEYS.name);
     if (config.maxTeams != null) {
       const teams = await tx.eventTeam.count({ where: { eventId } });
       if (teams >= config.maxTeams)
@@ -229,7 +249,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       { error: "This event has no teams" },
       { status: 404 },
     );
-  if (new Date() > registrationClosesAt(event))
+  if (registrationClosed(event))
     return NextResponse.json({ error: "Registration closed" }, { status: 409 });
 
   // parseBody also requires the JSON content type, so another site can't post
@@ -364,4 +384,125 @@ export async function POST(req: NextRequest, { params }: Params) {
       members: team.members,
     },
   });
+}
+
+export async function DELETE(req: NextRequest, { params }: Params) {
+  const { id: eventId } = await params;
+
+  const session = await auth();
+  const limit = session
+    ? rateLimit(rateLimitKey(req, "event-team", session.user.id), 10, 60_000)
+    : rateLimit(rateLimitKey(req, "event-team"), 30, 60_000);
+  if (!limit.ok) return tooManyRequests(limit);
+
+  const event = await db.event.findUnique({
+    where: { id: eventId },
+    select: {
+      title: true,
+      reviewStatus: true,
+      isPublished: true,
+      teamConfig: true,
+      eventDate: true,
+      registrationDeadline: true,
+    },
+  });
+  if (event?.reviewStatus !== "approved" || !event.isPublished)
+    return NextResponse.json({ error: "Event not found" }, { status: 404 });
+  if (!parseTeamConfig(event.teamConfig))
+    return NextResponse.json(
+      { error: "This event has no teams" },
+      { status: 404 },
+    );
+  // Past the deadline nobody could join another team, so the team stays.
+  if (registrationClosed(event))
+    return NextResponse.json({ error: "Registration closed" }, { status: 409 });
+
+  // JSON only, like POST: another site can't send this from a visitor's
+  // browser without passing CORS.
+  const parsed = await parseBody(req, teamDeleteSchema);
+  if (!parsed.ok)
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const shownCode = normalizeTeamCode(parsed.data.code);
+
+  const where = myRegistrationWhere(
+    eventId,
+    parseRegCookie((await cookies()).get(regCookieName(eventId))?.value),
+    session?.user.id,
+  );
+  const registration = where
+    ? await db.registration.findFirst({
+        where,
+        select: { id: true, name: true },
+      })
+    : null;
+  if (!registration)
+    return NextResponse.json(
+      { error: "We couldn't find your registration on this browser." },
+      { status: 401 },
+    );
+
+  let outcome: { ok: true; teamName: string } | { ok: false; error: string };
+  try {
+    outcome = await db.$transaction(
+      async (tx) => {
+        // The lock joins take: nobody can join while the team is checked and
+        // deleted, so "nobody else is in it" still holds at the delete.
+        await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId} FOR UPDATE`;
+        const reg = await tx.registration.findUnique({
+          where: { id: registration.id },
+          select: {
+            team: {
+              select: {
+                id: true,
+                name: true,
+                code: true,
+                leaderId: true,
+                decision: true,
+                _count: { select: { members: true } },
+              },
+            },
+          },
+        });
+        const team = reg?.team;
+        if (!team || team.code !== shownCode)
+          return {
+            ok: false as const,
+            error: "Your team has changed. Reload the page.",
+          };
+        const blocked = deleteTeamError(
+          {
+            leaderId: team.leaderId,
+            decision: team.decision,
+            size: team._count.members,
+          },
+          registration.id,
+        );
+        if (blocked) return { ok: false as const, error: blocked };
+        // Members' team_id is ON DELETE SET NULL: the leader stays registered,
+        // without a team.
+        await tx.eventTeam.delete({ where: { id: team.id } });
+        return { ok: true as const, teamName: team.name };
+      },
+      { maxWait: 5_000, timeout: 10_000 },
+    );
+  } catch (e) {
+    if (isLockTimeout(e))
+      return NextResponse.json(
+        { error: "Teams are busy right now — please retry in a moment." },
+        { status: 503, headers: { "Retry-After": "3" } },
+      );
+    throw e;
+  }
+  if (!outcome.ok)
+    return NextResponse.json({ error: outcome.error }, { status: 409 });
+
+  // Cards show team counts.
+  invalidatePublic(PUBLIC_TAG.events);
+  void logAudit({
+    action: "team.delete",
+    actorId: session?.user.id ?? null,
+    actorName: registration.name,
+    summary: `${registration.name} deleted their team "${outcome.teamName}" for "${event.title}"`,
+  });
+  return NextResponse.json({ success: true });
 }

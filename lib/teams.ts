@@ -77,8 +77,14 @@ export function teamNameError(raw: string): string | null {
     return `Team name can be at most ${TEAM_NAME_MAX} characters`;
   if (!TEAM_NAME_RE.test(name))
     return "Use letters, numbers, spaces and . , ' ! ? & + # @ _ - only";
+  if (CODE_SHAPED_RE.test(name)) return CODE_AS_NAME_ERROR;
   return null;
 }
+
+/** Shown when someone types an invite code into the team name: they almost
+ *  always meant to join that team. */
+export const CODE_AS_NAME_ERROR =
+  "That looks like a team invite code, not a team name. To join that team, pick JOIN A TEAM above and enter the code there.";
 
 // ── Invite codes ─────────────────────────────────────────────────────────────
 
@@ -119,6 +125,19 @@ export function isWellFormedTeamCode(code: string): boolean {
 export function formatTeamCode(code: string): string {
   const mid = Math.ceil(code.length / 2);
   return `${code.slice(0, mid)}-${code.slice(mid)}`;
+}
+
+// A name written the way codes are shown (formatTeamCode), e.g. "FB2X-YRBS":
+// a pasted code. Undashed look-alikes ("Hack4Fun") pass; the team route also
+// refuses any name that is a real code of the event (codeInName).
+const CODE_HALF = `[${CODE_ALPHABET}]{${TEAM_CODE_LEN / 2}}`;
+const CODE_SHAPED_RE = new RegExp(`^${CODE_HALF}-${CODE_HALF}$`, "i");
+
+/** The invite code a team name spells, ignoring case, spaces and dashes, or
+ *  null when it can't be one. */
+export function codeInName(name: string): string | null {
+  const code = normalizeTeamCode(name);
+  return isWellFormedTeamCode(code) ? code : null;
 }
 
 // ── The registrant's choice ──────────────────────────────────────────────────
@@ -237,12 +256,49 @@ export function decisionError(
   return `A team needs at least ${config.minSize} members to be shortlisted (this one has ${size}).`;
 }
 
+// leader undoes a team made by mistake; never kicks out teammates or a decision
+export function deleteTeamError(
+  team: {
+    leaderId: string | null;
+    decision: TeamDecision | null;
+    size: number;
+  },
+  registrationId: string,
+): string | null {
+  if (team.leaderId !== registrationId)
+    return "Only the team leader can delete the team.";
+  if (team.decision)
+    return "The organizers have reviewed this team, so it can't be deleted. Contact the organizers.";
+  if (team.size > 1)
+    return "Teammates have joined, so this team can't be deleted. Contact the organizers.";
+  return null;
+}
+
 /** Sizes for teamEventFull: a decided team takes nobody new, so it counts as
  *  having no seat left. */
 export function openSizes(
   teams: { decision: TeamDecision | null; size: number }[],
 ): number[] {
   return teams.map((t) => (t.decision ? Number.POSITIVE_INFINITY : t.size));
+}
+
+// "1st ×1 · 3rd ×3": a team's spread on one answer (year), for the roster
+export function answerMix(values: unknown[], order: string[]): string {
+  const counts = new Map<string, number>();
+  for (const v of values) {
+    const key = v == null || v === "" ? "—" : String(v);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  if (counts.size === 0) return "—";
+  const rank = (k: string) => {
+    if (k === "—") return Number.POSITIVE_INFINITY;
+    const i = order.indexOf(k);
+    return i === -1 ? order.length : i;
+  };
+  return [...counts]
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([k, n]) => `${k} ×${n}`)
+    .join(" · ");
 }
 
 /** "4–6 members" or "4 members". */
