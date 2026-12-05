@@ -35,6 +35,13 @@ if (process.env.VERCEL_ENV === "production") {
       "TOKEN_ENCRYPTION_KEY must be 32 random bytes, base64, in production (openssl rand -base64 32)",
     );
   }
+  // Every qualifier answer is derived from it (lib/qualifier.ts); without it
+  // the /ctf/qualifier pages would fail mid-event, so fail the deploy instead.
+  if ((process.env.QUALIFIER_SECRET ?? "").length < 32) {
+    throw new Error(
+      "QUALIFIER_SECRET must be set in production, 32+ characters (openssl rand -base64 48)",
+    );
+  }
 }
 
 const nextConfig: NextConfig = {
