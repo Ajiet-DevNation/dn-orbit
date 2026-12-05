@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/8bit-button";
 import { Card } from "@/components/ui/8bit-card";
@@ -31,6 +32,8 @@ export interface TeamInfo {
   canCreate: boolean;
   /** True when the organizers choose which teams compete. */
   organizersPick: boolean;
+  /** The online qualifier, while it hasn't closed (app/(main)/ctf). */
+  qualifier: "before" | "open" | null;
 }
 
 /** What the register route returns for a team registration. */
@@ -211,6 +214,14 @@ export function TeamDone({
         }))}
       />
       <InviteCode code={result.code} />
+      {team.qualifier === "open" && (
+        <Link
+          href="/ctf/qualifier"
+          className="retro border-2 border-brand px-4 py-3 text-[10px] text-brand-light transition-colors hover:bg-brand/10"
+        >
+          ENTER THE QUALIFIER
+        </Link>
+      )}
       <p className="text-xs leading-relaxed text-muted-foreground">
         We&apos;ve emailed you this code too. Teams need {team.sizeLabel}
         {team.matchLabel
@@ -431,6 +442,16 @@ export function AlreadyRegistered({
             >
               {t.decision ? TEAM_DECISION_LABEL[t.decision] : "UNDER REVIEW"}
             </span>
+          )}
+          {team.qualifier && !t.decision && (
+            <Link
+              href="/ctf/qualifier"
+              className="retro border-2 border-brand bg-brand px-4 py-3 text-[10px] text-black transition-colors hover:bg-brand-light"
+            >
+              {team.qualifier === "open"
+                ? "ENTER THE QUALIFIER"
+                : "SEE THE QUALIFIER"}
+            </Link>
           )}
           <TeamMembers members={t.members} />
           {t.decision ? (

@@ -10,6 +10,7 @@ import {
 } from "@/lib/event-format";
 import { registrationClosesAt } from "@/lib/event-order";
 import { type EventAudience, parseFormSchema } from "@/lib/forms";
+import { windowState } from "@/lib/qualifier-locks";
 import { CONFIRM_NOTICES } from "@/lib/register";
 import {
   myRegistrationWhere,
@@ -58,6 +59,7 @@ export default async function RegisterPage({
     where: { id },
     include: {
       _count: { select: { registrations: true } },
+      qualifier: { select: { startsAt: true, endsAt: true } },
       // Team events only; no rows otherwise. Sizes decide FULL.
       teams: {
         select: { decision: true, _count: { select: { members: true } } },
@@ -119,6 +121,8 @@ export default async function RegisterPage({
     : null;
 
   const deadlinePassed = new Date() > registrationClosesAt(event);
+  const qualifierWindow = event.qualifier ? windowState(event.qualifier) : null;
+  const qualifierState = qualifierWindow === "closed" ? null : qualifierWindow;
   const closed =
     (event.capacity != null && event._count.registrations >= event.capacity) ||
     (teamConfig != null && teamEventFull(teamConfig, teamSizes)) ||
@@ -187,6 +191,7 @@ export default async function RegisterPage({
               teamCount: teamSizes.length,
               maxTeams: teamConfig.maxTeams,
               organizersPick: organizersPick(teamConfig),
+              qualifier: qualifierState,
               // Creating is closed once every slot is taken; joining may not be.
               canCreate:
                 teamConfig.maxTeams == null ||
