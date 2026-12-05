@@ -29,7 +29,7 @@ import {
   formatEventDateTime,
   formatEventTime,
 } from "@/lib/event-format";
-import { orderForDisplay, registrationClosesAt } from "@/lib/event-order";
+import { orderForDisplay, registrationClosed } from "@/lib/event-order";
 import { eventTypeLabel, parseFormSchema } from "@/lib/forms";
 import { readOnlyAccess } from "@/lib/github-token";
 import { LEADERBOARD_VISIBLE_USER_FILTER } from "@/lib/leaderboard";
@@ -218,7 +218,7 @@ export default async function V2Page() {
         ? formatEventDateTime(e.registrationDeadline)
         : null,
       isFull: full,
-      registrationClosed: full || new Date() > registrationClosesAt(e),
+      registrationClosed: full || registrationClosed(e),
       // Team events: registered without a team yet means step 2 is pending.
       registration: !myRegistrations.has(e.id)
         ? null

@@ -5,7 +5,7 @@ import { logAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { usesSecureCookies } from "@/lib/cookies";
 import { db } from "@/lib/db";
-import { registrationClosesAt } from "@/lib/event-order";
+import { registrationClosed } from "@/lib/event-order";
 import {
   type EventAudience,
   parseFormSchema,
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const isMember = approvedMember; // member path → locked identity, USN exempt
 
   // Deadline + capacity gates.
-  if (new Date() > registrationClosesAt(event))
+  if (registrationClosed(event))
     return NextResponse.json({ error: "Registration closed" }, { status: 409 });
 
   // Fast, non-authoritative pre-check: reject an obviously-full event before

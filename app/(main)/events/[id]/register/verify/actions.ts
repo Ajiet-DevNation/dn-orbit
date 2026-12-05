@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { logAudit } from "@/lib/audit";
 import { usesSecureCookies } from "@/lib/cookies";
 import { db } from "@/lib/db";
-import { registrationClosesAt } from "@/lib/event-order";
+import { registrationClosed } from "@/lib/event-order";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import {
   hashConfirmToken,
@@ -50,7 +50,7 @@ async function confirm(eventId: string, token: string): Promise<string | null> {
   if (
     event?.reviewStatus !== "approved" ||
     !event.isPublished ||
-    new Date() > registrationClosesAt(event)
+    registrationClosed(event)
   )
     return "closed";
 

@@ -11,7 +11,7 @@ import { logAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatEventDateLong, formatEventTime } from "@/lib/event-format";
-import { registrationClosesAt } from "@/lib/event-order";
+import { registrationClosed } from "@/lib/event-order";
 import { parseFormSchema } from "@/lib/forms";
 import { SITE_URL, sendMail } from "@/lib/mail";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
@@ -249,7 +249,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       { error: "This event has no teams" },
       { status: 404 },
     );
-  if (new Date() > registrationClosesAt(event))
+  if (registrationClosed(event))
     return NextResponse.json({ error: "Registration closed" }, { status: 409 });
 
   // parseBody also requires the JSON content type, so another site can't post
@@ -414,7 +414,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
       { status: 404 },
     );
   // Past the deadline nobody could join another team, so the team stays.
-  if (new Date() > registrationClosesAt(event))
+  if (registrationClosed(event))
     return NextResponse.json({ error: "Registration closed" }, { status: 409 });
 
   // JSON only, like POST: another site can't send this from a visitor's

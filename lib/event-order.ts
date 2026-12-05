@@ -48,3 +48,16 @@ export function registrationClosesAt(event: {
     ? registrationDeadline
     : eventDate;
 }
+
+/** Event times are stored as the organizer's IST wall clock carried in UTC
+ *  (lib/event-format.ts), so "now" must move into that frame before comparing.
+ *  IST has no daylight saving: a fixed offset is exact. */
+const IST_OFFSET_MS = (5 * 60 + 30) * 60_000;
+
+// true once sign-ups are shut, at the IST time the page shows
+export function registrationClosed(
+  event: { eventDate: Date; registrationDeadline: Date | null },
+  now: Date = new Date(),
+): boolean {
+  return now.getTime() + IST_OFFSET_MS > registrationClosesAt(event).getTime();
+}

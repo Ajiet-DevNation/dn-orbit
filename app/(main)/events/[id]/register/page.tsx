@@ -8,7 +8,7 @@ import {
   formatEventDateTime,
   formatEventTime,
 } from "@/lib/event-format";
-import { registrationClosesAt } from "@/lib/event-order";
+import { registrationClosed } from "@/lib/event-order";
 import { type EventAudience, parseFormSchema } from "@/lib/forms";
 import { windowState } from "@/lib/qualifier-locks";
 import { CONFIRM_NOTICES } from "@/lib/register";
@@ -120,7 +120,7 @@ export default async function RegisterPage({
       })
     : null;
 
-  const deadlinePassed = new Date() > registrationClosesAt(event);
+  const deadlinePassed = registrationClosed(event);
   const qualifierWindow = event.qualifier ? windowState(event.qualifier) : null;
   const qualifierState = qualifierWindow === "closed" ? null : qualifierWindow;
   const closed =
