@@ -119,7 +119,7 @@ const EVENT = createEventSchema.parse({
   audience: "college",
   // Neither seats nor teams are capped: admins shortlist in the roster.
   capacity: null,
-  registrationDeadline: "2026-12-09T23:59:00Z",
+  registrationDeadline: "2026-12-09T17:00:00Z",
   formSchema: FORM_SCHEMA,
 });
 
