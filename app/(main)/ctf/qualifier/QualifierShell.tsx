@@ -6,16 +6,21 @@ export function QualifierShell({
   title,
   subtitle,
   back,
+  wide = false,
   children,
 }: {
   title: string;
   subtitle?: React.ReactNode;
   /** Where the back link goes, with its label; none on the hub. */
   back?: { href: string; label: string };
+  /** Room for two columns on a laptop: the hub and the lock pages. */
+  wide?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-3xl flex-col gap-6 px-5 py-24 sm:gap-8 sm:px-6 sm:py-28">
+    <div
+      className={`mx-auto flex min-h-screen w-full ${wide ? "max-w-6xl" : "max-w-3xl"} flex-col gap-6 px-5 py-24 sm:gap-8 sm:px-6 sm:py-28`}
+    >
       {back && (
         <Link
           href={back.href}

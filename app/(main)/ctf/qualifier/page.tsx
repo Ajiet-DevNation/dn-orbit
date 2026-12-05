@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PixelArrow } from "@/components/ui/PixelIcons";
 import { LOCKS, TOTAL_POINTS, windowState } from "@/lib/qualifier-locks";
 import { currentPlayer, currentQualifier } from "@/lib/qualifier-player";
 import { boardFor } from "@/lib/qualifier-results";
@@ -95,17 +96,26 @@ export default async function QualifierHub({
 
   const team = player.team;
   const subtitle = (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-3">
       <p>{intro}</p>
-      <p className="retro text-[10px] text-white">
-        CREW: {team.name} · {team.size} MEMBER{team.size === 1 ? "" : "S"}
-      </p>
-      {state === "before" && (
-        <Countdown to={q.startsAt.toISOString()} label="OPENS IN" />
-      )}
-      {state === "open" && (
-        <Countdown to={q.endsAt.toISOString()} label="CLOSES IN" />
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip>
+          CREW <span className="text-white">{team.name}</span>
+        </Chip>
+        <Chip>
+          {team.size} MEMBER{team.size === 1 ? "" : "S"}
+        </Chip>
+        {state === "before" && (
+          <Chip>
+            <Countdown to={q.startsAt.toISOString()} label="OPENS IN" />
+          </Chip>
+        )}
+        {state === "open" && (
+          <Chip>
+            <Countdown to={q.endsAt.toISOString()} label="CLOSES IN" />
+          </Chip>
+        )}
+      </div>
       {team.size < q.teamConfig.minSize && (
         <p className="text-xs text-[#facc15]">
           Your team has {team.size} of the {q.teamConfig.minSize} members it
@@ -120,11 +130,7 @@ export default async function QualifierHub({
     return (
       <QualifierShell title="THE PERIMETER IS SEALED" subtitle={subtitle}>
         <Panel label="RULES">
-          <ol className="flex list-decimal flex-col gap-2 pl-5 text-xs leading-relaxed text-muted-foreground">
-            {RULES.map((r) => (
-              <li key={r}>{r}</li>
-            ))}
-          </ol>
+          <Rules />
         </Panel>
         <Panel label={`THE LOCKS · ${TOTAL_POINTS} PTS`}>
           {locks.map((l) => (
@@ -142,6 +148,7 @@ export default async function QualifierHub({
   const board = await boardFor(q, team.id);
   return (
     <QualifierShell
+      wide
       title={state === "open" ? "BREAK THE PERIMETER" : "PERIMETER RESEALED"}
       subtitle={subtitle}
     >
@@ -157,13 +164,36 @@ export default async function QualifierHub({
         </Panel>
       )}
       <HubClient locks={locks} initial={board} open={state === "open"} />
-      <Panel label="RULES">
-        <ol className="flex list-decimal flex-col gap-2 pl-5 text-xs leading-relaxed text-muted-foreground">
-          {RULES.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ol>
-      </Panel>
+      <details className="group border-2 border-white/10 bg-[#0a0a0a] p-5 sm:p-6">
+        <summary className="retro flex cursor-pointer list-none items-center justify-between gap-3 text-[9px] tracking-widest text-muted-foreground hover:text-white">
+          RULES · {RULES.length}
+          <PixelArrow
+            dir="down"
+            className="transition-transform group-open:rotate-[270deg]"
+          />
+        </summary>
+        <Rules className="mt-4" />
+      </details>
     </QualifierShell>
+  );
+}
+
+function Rules({ className = "" }: { className?: string }) {
+  return (
+    <ol
+      className={`flex list-decimal flex-col gap-2 pl-5 text-xs leading-relaxed text-muted-foreground ${className}`}
+    >
+      {RULES.map((r) => (
+        <li key={r}>{r}</li>
+      ))}
+    </ol>
+  );
+}
+
+function Chip({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="retro inline-flex items-center gap-2 border-2 border-white/10 px-3 py-2 text-[9px] tracking-widest text-brand-light">
+      {children}
+    </span>
   );
 }
