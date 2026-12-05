@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@/components/ui/8bit-button";
 import { Card } from "@/components/ui/8bit-card";
 import { Input } from "@/components/ui/8bit-input";
 import { toast } from "@/components/ui/8bit-toast";
+import { useConfirm } from "@/components/ui/PixelConfirm";
 import { PixelCheck } from "@/components/ui/PixelIcons";
 import {
   TEAM_DECISION_LABEL,
@@ -182,11 +184,16 @@ export function TeamStep({
 /** Success screen for a team registration. The creator's copy is where the
  *  invite code is handed over, so it is large and copyable. */
 export function TeamDone({
+  eventId,
   result,
   team,
+  onDeleted,
 }: {
+  eventId: string;
   result: TeamResult;
   team: TeamInfo;
+  /** The leader deleted the team they just made. */
+  onDeleted: () => void;
 }) {
   return (
     <Card className="w-full items-center gap-5 border-brand/30 p-8 text-center sm:p-10">
@@ -213,7 +220,77 @@ export function TeamDone({
         {team.organizersPick &&
           " The organizers will shortlist teams and email every member."}
       </p>
+      {result.role === "created" && (
+        <DeleteTeam
+          eventId={eventId}
+          name={result.name}
+          code={result.code}
+          onDeleted={onDeleted}
+        />
+      )}
     </Card>
+  );
+}
+
+/** For a leader who made a team by mistake: deletes it (lib/teams.ts
+ *  deleteTeamError) and sends them back to create-or-join. */
+function DeleteTeam({
+  eventId,
+  name,
+  code,
+  onDeleted,
+}: {
+  eventId: string;
+  name: string;
+  /** The team shown, so a stale tab can't delete a newer team. */
+  code: string;
+  onDeleted: () => void;
+}) {
+  const { confirm, dialog } = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    const ok = await confirm({
+      title: "DELETE TEAM?",
+      message: `Delete "${name}"? Its invite code stops working. You stay registered, and you can then create a new team or join another one.`,
+      confirmLabel: "DELETE TEAM",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/events/${eventId}/team`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      if (res.ok) {
+        toast.success("Team deleted");
+        onDeleted();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error ?? "Couldn't delete the team");
+    } catch {
+      toast.error("Network error · try again");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col items-center gap-2 border-t-2 border-white/10 pt-5">
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Made this team by mistake?
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={busy}
+        onClick={remove}
+        className="text-[10px]"
+      >
+        {busy ? "DELETING…" : "DELETE TEAM"}
+      </Button>
+      {dialog}
+    </div>
   );
 }
 
@@ -294,6 +371,10 @@ export interface ExistingRegistration {
     size: number;
     /** The organizers' call; null while undecided. */
     decision: TeamDecision | null;
+    /** This registrant leads it and may delete it now. */
+    canDelete: boolean;
+    /** Why the leader can't delete it (teammates joined), else null. */
+    deleteNote: string | null;
     /** In sign-up order; `you` marks this registrant. */
     members: { name: string; you: boolean }[];
   } | null;
@@ -302,12 +383,16 @@ export interface ExistingRegistration {
 /** Shown instead of the form to someone who already registered, so coming
  *  back to the event never asks them to register again. */
 export function AlreadyRegistered({
+  eventId,
   registration,
   team,
+  onTeamDeleted,
 }: {
+  eventId: string;
   registration: ExistingRegistration;
   /** Team rules; null for an individual event. */
   team: TeamInfo | null;
+  onTeamDeleted: () => void;
 }) {
   const t = registration.team;
   const missing = team && t ? Math.max(0, team.minSize - t.size) : 0;
@@ -368,6 +453,20 @@ export function AlreadyRegistered({
                   " The organizers will shortlist teams and email every member."}
               </p>
             </>
+          )}
+          {t.canDelete ? (
+            <DeleteTeam
+              eventId={eventId}
+              name={t.name}
+              code={t.code}
+              onDeleted={onTeamDeleted}
+            />
+          ) : (
+            t.deleteNote && (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {t.deleteNote}
+              </p>
+            )
           )}
         </>
       )}

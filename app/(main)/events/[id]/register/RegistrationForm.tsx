@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/8bit-button";
 import { Card } from "@/components/ui/8bit-card";
@@ -114,6 +115,29 @@ export function RegistrationForm({
   const [teamName, setTeamName] = useState("");
   const [teamCode, setTeamCode] = useState("");
   const [teamResult, setTeamResult] = useState<TeamResult | null>(null);
+  // The leader deleted the team `existing` still shows until the refresh.
+  const [teamDeleted, setTeamDeleted] = useState(false);
+  const router = useRouter();
+  // Back to step 2 with a clean slate; the refresh updates the team count.
+  const afterTeamDeleted = () => {
+    setTeamDeleted(true);
+    setDone(false);
+    setTeamResult(null);
+    setTeamAction(null);
+    setTeamName("");
+    setTeamCode("");
+    setErrors({});
+    if (existing)
+      setRegistered(
+        (r) =>
+          r ?? {
+            name: existing.name,
+            matchValue: existing.matchValue,
+          },
+      );
+    focusStepHeading();
+    router.refresh();
+  };
   // After step 1 saves, bring the step 2 heading into view and focus it so
   // screen readers announce it.
   const stepHeading = useRef<HTMLParagraphElement>(null);
@@ -131,17 +155,27 @@ export function RegistrationForm({
   if (done && teamResult && team) {
     return (
       <Shell title={title} meta={meta}>
-        <TeamDone result={teamResult} team={team} />
+        <TeamDone
+          eventId={eventId}
+          result={teamResult}
+          team={team}
+          onDeleted={afterTeamDeleted}
+        />
       </Shell>
     );
   }
 
   // Already registered (and, on a team event, already in a team): show that
   // instead of the form.
-  if (existing && !done && (!team || existing.team)) {
+  if (existing && !done && (!team || (existing.team && !teamDeleted))) {
     return (
       <Shell title={title} meta={meta}>
-        <AlreadyRegistered registration={existing} team={team} />
+        <AlreadyRegistered
+          eventId={eventId}
+          registration={existing}
+          team={team}
+          onTeamDeleted={afterTeamDeleted}
+        />
       </Shell>
     );
   }

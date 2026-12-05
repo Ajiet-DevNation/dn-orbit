@@ -256,6 +256,24 @@ export function decisionError(
   return `A team needs at least ${config.minSize} members to be shortlisted (this one has ${size}).`;
 }
 
+// leader undoes a team made by mistake; never kicks out teammates or a decision
+export function deleteTeamError(
+  team: {
+    leaderId: string | null;
+    decision: TeamDecision | null;
+    size: number;
+  },
+  registrationId: string,
+): string | null {
+  if (team.leaderId !== registrationId)
+    return "Only the team leader can delete the team.";
+  if (team.decision)
+    return "The organizers have reviewed this team, so it can't be deleted. Contact the organizers.";
+  if (team.size > 1)
+    return "Teammates have joined, so this team can't be deleted. Contact the organizers.";
+  return null;
+}
+
 /** Sizes for teamEventFull: a decided team takes nobody new, so it counts as
  *  having no seat left. */
 export function openSizes(

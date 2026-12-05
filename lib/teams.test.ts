@@ -3,6 +3,7 @@ import {
   CODE_AS_NAME_ERROR,
   codeInName,
   decisionError,
+  deleteTeamError,
   formatTeamCode,
   generateTeamCode,
   isWellFormedTeamCode,
@@ -242,5 +243,31 @@ describe("shortlisting", () => {
     expect(teamEventFull(capped, openSizes(decided))).toBe(true);
     // Uncapped: a new team can always be made.
     expect(teamEventFull(open, openSizes(decided))).toBe(false);
+  });
+});
+
+describe("deleteTeamError", () => {
+  const team = { leaderId: "me", decision: null, size: 1 };
+
+  it("lets the leader delete a team nobody has joined yet", () => {
+    expect(deleteTeamError(team, "me")).toBeNull();
+  });
+
+  it("refuses anyone but the leader", () => {
+    expect(deleteTeamError(team, "someone")).toContain("leader");
+    expect(deleteTeamError({ ...team, leaderId: null }, "me")).toContain(
+      "leader",
+    );
+  });
+
+  it("refuses once a teammate has joined", () => {
+    expect(deleteTeamError({ ...team, size: 2 }, "me")).toContain("joined");
+  });
+
+  it("refuses once the organizers have decided", () => {
+    for (const decision of ["shortlisted", "waitlisted"] as const)
+      expect(deleteTeamError({ ...team, decision }, "me")).toContain(
+        "reviewed",
+      );
   });
 });

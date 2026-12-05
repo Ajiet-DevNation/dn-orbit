@@ -297,6 +297,10 @@ export const teamChoiceBodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("join"), code: z.string().max(64) }),
 ]);
 
+/** A leader deleting their team. `code` is the team their page showed, so a
+ *  stale tab can't delete a team made since in another one. */
+export const teamDeleteSchema = z.object({ code: z.string().max(64) });
+
 const teamDecisionField = z.enum(TEAM_DECISIONS).nullable();
 
 /** An admin's call on a team. `current` is what their page showed: if another

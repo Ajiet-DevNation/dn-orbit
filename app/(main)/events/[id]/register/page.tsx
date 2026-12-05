@@ -17,6 +17,7 @@ import {
   regCookieName,
 } from "@/lib/registration-cookie";
 import {
+  deleteTeamError,
   formatTeamCode,
   matchValueFor,
   openSizes,
@@ -105,6 +106,7 @@ export default async function RegisterPage({
             select: {
               name: true,
               code: true,
+              leaderId: true,
               decision: true,
               members: {
                 orderBy: { registeredAt: "asc" },
@@ -116,10 +118,24 @@ export default async function RegisterPage({
       })
     : null;
 
+  const deadlinePassed = new Date() > registrationClosesAt(event);
   const closed =
     (event.capacity != null && event._count.registrations >= event.capacity) ||
     (teamConfig != null && teamEventFull(teamConfig, teamSizes)) ||
-    new Date() > registrationClosesAt(event);
+    deadlinePassed;
+  // Only the leader hears why their team can't be deleted; a decided team's
+  // card already says it is locked.
+  const deleteError =
+    mine?.team && mine.team.leaderId === mine.id && !deadlinePassed
+      ? deleteTeamError(
+          {
+            leaderId: mine.team.leaderId,
+            decision: mine.team.decision,
+            size: mine.team.members.length,
+          },
+          mine.id,
+        )
+      : undefined;
 
   return (
     <RegistrationForm
@@ -146,6 +162,9 @@ export default async function RegisterPage({
                     code: formatTeamCode(mine.team.code),
                     size: mine.team.members.length,
                     decision: mine.team.decision,
+                    canDelete: deleteError === null,
+                    deleteNote:
+                      deleteError && !mine.team.decision ? deleteError : null,
                     members: mine.team.members.map((m) => ({
                       name: m.name,
                       you: m.id === mine.id,
