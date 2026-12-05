@@ -1,7 +1,11 @@
 // Lock 5, The Perimeter: a fake VAULT terminal. Every command runs on the
 // server against a made-up filesystem built per team; nothing here touches the
-// real machine. The trail: readme → grep the logs for the shift code → ls -a →
-// decode .vault/lock.enc → unlock <phrase> → flag.
+// real machine. The trail: readme → grep the logs for every shift code and
+// its day → ls -a → the note says which day lock.enc was written → decode the
+// one line made with the code in use that day → unlock <phrase> → flag.
+// lock.enc holds one line per shift code, so trying every Caesar shift shows
+// four phrases; working out the right one is the puzzle, and VAULT allows
+// only a few unlock tries (app/api/ctf/qualifier/terminal).
 
 import { pick, randInt } from "./qualifier-locks";
 
@@ -11,7 +15,14 @@ export interface TerminalWorld {
   dirs: Set<string>;
   /** Normalized override phrase, e.g. "ORBIT-THRUST-47". */
   phrase: string;
+  /** The shift code in use the day lock.enc was written. */
   shift: number;
+  /** Every shift code change, oldest first. */
+  changes: { day: number; shift: number }[];
+  /** The day lock.enc was written. */
+  writtenDay: number;
+  /** Phrases on lock.enc's other lines: they never unlock. */
+  decoys: string[];
 }
 
 const PHRASE_A = [
@@ -90,79 +101,162 @@ export function caesar(text: string, shift: number): string {
 const time = (rand: () => number) =>
   `${String(randInt(rand, 0, 23)).padStart(2, "0")}:${String(randInt(rand, 0, 59)).padStart(2, "0")}`;
 
+const CHANGES = 4;
+/** Days between shift changes, so lock.enc's day always falls between two. */
+const MIN_GAP_DAYS = 3;
+
+function shuffle<T>(rand: () => number, items: T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = randInt(rand, 0, i);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+const day = (n: number) => `DAY ${String(n).padStart(2, "0")}`;
+
 export function makeTerminalWorld(rand: () => number): TerminalWorld {
-  let shift = randInt(rand, 1, 25);
-  if (shift === 13) shift = 14; // ROT13 is too easy to spot
-  const phrase = `${pick(rand, PHRASE_A)}-${pick(rand, PHRASE_B)}-${randInt(rand, 10, 99)}`;
+  // ROT13 is too easy to spot.
+  const shifts = shuffle(
+    rand,
+    [...Array(25).keys()].map((i) => i + 1).filter((n) => n !== 13),
+  ).slice(0, CHANGES);
+  let days: number[];
+  do {
+    days = Array.from({ length: CHANGES }, () => randInt(rand, 2, DAYS - 2));
+    days.sort((x, y) => x - y);
+  } while (days.some((d, i) => i > 0 && d - days[i - 1] < MIN_GAP_DAYS));
+  const changes = days.map((d, i) => ({ day: d, shift: shifts[i] }));
+
+  // Never on a change day, so "the code in use that day" has one answer.
+  const k = randInt(rand, 0, CHANGES - 1);
+  const writtenDay = randInt(
+    rand,
+    days[k] + 1,
+    k < CHANGES - 1 ? days[k + 1] - 1 : DAYS,
+  );
+
+  const phrases = new Set<string>();
+  while (phrases.size < CHANGES)
+    phrases.add(
+      `${pick(rand, PHRASE_A)}-${pick(rand, PHRASE_B)}-${randInt(rand, 10, 99)}`,
+    );
+  const all = [...phrases];
+  const phrase = all[k];
   const files = new Map<string, string>();
 
   files.set(
     "readme.txt",
     [
       "NIGHT GUARD NOTES.",
-      "THE GUARD ALWAYS WRITES THE WORD MAINTENANCE WHEN HE CHANGES THE SHIFT CODE.",
+      "THE GUARD WRITES THE WORD MAINTENANCE EVERY TIME HE CHANGES THE SHIFT CODE.",
       "VAULT HIDES ITS SECRETS THE WAY IT HIDES ITS DOTS.",
     ].join("\n"),
   );
 
-  const realDay = randInt(rand, 3, DAYS - 2);
   const decoyDays = new Set<number>();
   while (decoyDays.size < DECOYS.length) {
     const d = randInt(rand, 1, DAYS);
-    if (d !== realDay) decoyDays.add(d);
+    if (!days.includes(d)) decoyDays.add(d);
   }
   const decoys = [...DECOYS];
-  for (let day = 1; day <= DAYS; day++) {
+  for (let d = 1; d <= DAYS; d++) {
     const lines = Array.from(
       { length: randInt(rand, 10, 16) },
       () => `${time(rand)} ${pick(rand, CHATTER)}`,
     );
-    if (day === realDay)
+    const change = changes.find((c) => c.day === d);
+    if (change)
       lines.splice(
         randInt(rand, 0, lines.length),
         0,
-        `${time(rand)} MAINTENANCE: SHIFT CODE SET TO ${shift}`,
+        `${time(rand)} MAINTENANCE: SHIFT CODE SET TO ${change.shift}`,
       );
-    if (decoyDays.has(day))
+    if (decoyDays.has(d))
       lines.splice(
         randInt(rand, 0, lines.length),
         0,
         `${time(rand)} ${decoys.pop()}`,
       );
-    files.set(`logs/day${String(day).padStart(2, "0")}.log`, lines.join("\n"));
+    files.set(`logs/day${String(d).padStart(2, "0")}.log`, lines.join("\n"));
   }
 
   files.set(
     ".vault/note.txt",
-    "LOCK.ENC IS SHIFTED. MOVE EVERY LETTER BACK BY THE SHIFT CODE.\nOLD_LOCK.ENC IS FROM LAST YEAR. IGNORE IT.",
+    [
+      `I REWROTE LOCK.ENC ON ${day(writtenDay)}.`,
+      "EACH LINE IN IT IS SHIFTED BY A DIFFERENT SHIFT CODE. ONLY ONE LINE IS REAL:",
+      `THE ONE SHIFTED BY THE CODE THAT WAS IN USE ON ${day(writtenDay)}.`,
+      "MOVE ITS LETTERS BACK BY THAT CODE.",
+      "OLD_LOCK.ENC IS FROM LAST YEAR. IGNORE IT.",
+      "PS: VAULT LOCKS THE CONSOLE AFTER 3 UNLOCK TRIES. DON'T GUESS.",
+    ].join("\n"),
   );
-  files.set(".vault/lock.enc", caesar(`OVERRIDE PHRASE: ${phrase}`, shift));
+  files.set(
+    ".vault/lock.enc",
+    shuffle(
+      rand,
+      all.map((p, i) => caesar(`OVERRIDE PHRASE: ${p}`, shifts[i])),
+    ).join("\n"),
+  );
   files.set(
     ".vault/old_lock.enc",
-    caesar("NICE TRY. THIS LOCK EXPIRED.", ((shift + 5) % 25) + 1),
+    caesar("NICE TRY. THIS LOCK EXPIRED.", randInt(rand, 1, 25)),
   );
 
   return {
     files,
     dirs: new Set(["", "logs", ".vault"]),
     phrase,
-    shift,
+    shift: shifts[k],
+    changes,
+    writtenDay,
+    decoys: all.filter((p) => p !== phrase),
   };
 }
 
 // ── Commands ─────────────────────────────────────────────────────────────────
 
+/** Every command, for `help` and the page's command list. `fill` is what a
+ *  click puts in the prompt; one ending in a space waits for an argument. */
+export const TERMINAL_COMMANDS = [
+  { usage: "help", fill: "help", does: "LIST THE COMMANDS" },
+  { usage: "ls", fill: "ls", does: "LIST FILES HERE" },
+  { usage: "ls -a", fill: "ls -a", does: "ALSO SHOW HIDDEN FILES" },
+  {
+    usage: "cd <folder>",
+    fill: "cd ",
+    does: "GO INTO A FOLDER (cd .. GOES BACK)",
+  },
+  { usage: "pwd", fill: "pwd", does: "SHOW THIS FOLDER" },
+  { usage: "cat <file>", fill: "cat ", does: "SHOW A FILE" },
+  {
+    usage: "grep <word> <path>",
+    fill: "grep ",
+    does: "FIND LINES WITH A WORD (IN A FILE OR A FOLDER)",
+  },
+  { usage: "whoami", fill: "whoami", does: "WHO YOU ARE" },
+  {
+    usage: "unlock <phrase>",
+    fill: "unlock ",
+    does: "TRY THE OVERRIDE PHRASE (3 TRIES PER 10 MINUTES)",
+  },
+  { usage: "clear", fill: "clear", does: "CLEAR THE SCREEN" },
+] as const;
+
 export const HELP = [
   "COMMANDS:",
-  "  ls [-a] [dir]      LIST FILES (-a ALSO SHOWS HIDDEN ONES)",
-  "  cd <dir>           CHANGE FOLDER (cd .. GOES BACK)",
-  "  pwd                SHOW THIS FOLDER",
-  "  cat <file>         SHOW A FILE",
-  "  grep <word> <path> FIND LINES WITH A WORD (IN A FILE OR A FOLDER)",
-  "  whoami             WHO YOU ARE",
-  "  unlock <phrase>    TRY THE OVERRIDE PHRASE",
-  "  clear              CLEAR THE SCREEN",
+  ...TERMINAL_COMMANDS.map((c) => `  ${c.usage.padEnd(20)}${c.does}`),
 ].join("\n");
+
+/** True for a line that tries a phrase; the route counts these. */
+export function isUnlockAttempt(line: string): boolean {
+  const [cmd = "", ...args] = line.trim().split(/\s+/);
+  return (
+    cmd.toLowerCase() === "unlock" && args.some((a) => /[a-z0-9]/i.test(a))
+  );
+}
 
 /** "~/logs" style cwd → internal path ("" is home). */
 export function parseCwd(cwd: unknown, world: TerminalWorld): string {

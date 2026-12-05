@@ -315,9 +315,10 @@ export const qualifierHintSchema = z.object({ lock: qualifierLock });
 export const qualifierDockingSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start") }),
   z.object({
-    action: z.literal("finish"),
+    action: z.literal("guess"),
     token: z.string().max(2000),
-    presses: z.array(z.number()).max(200),
+    // lib/qualifier-docking.ts isGuess checks colours and repeats.
+    guess: z.array(z.number().int()).length(4),
   }),
 ]);
 

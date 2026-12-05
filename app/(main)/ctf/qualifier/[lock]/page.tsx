@@ -13,15 +13,17 @@ import {
   lockBySlug,
   windowState,
 } from "@/lib/qualifier-locks";
+import { MORSE_CHART } from "@/lib/qualifier-morse";
 import { GRID_COLS } from "@/lib/qualifier-plates";
 import {
   currentPlayer,
   currentQualifier,
   lockLive,
 } from "@/lib/qualifier-player";
+import { Countdown } from "../Countdown";
 import { FlagForm } from "../FlagForm";
 import { Panel, QualifierShell, VaultLine } from "../QualifierShell";
-import { DockingGame } from "./DockingGame";
+import { DockingCodes } from "./DockingCodes";
 import { PlatesLock } from "./PlatesLock";
 import { RadioLock } from "./RadioLock";
 import { TerminalLock } from "./TerminalLock";
@@ -31,41 +33,54 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-const STORY: Record<LockNo, { vault: string; story: string[] }> = {
+const STORY: Record<
+  LockNo,
+  { vault: string; story: string[]; device: string; format: string }
+> = {
   1: {
     vault: "BOARDING PASS ISSUED. TRY NOT TO LOSE IT.",
     story: [
       "Your boarding pass is ready. VAULT printed the flight code in invisible ink, because of course it did.",
       "Find the flight code and submit it.",
     ],
+    device: "BOARDING PASS",
+    format: "FLAG · DN{...}",
   },
   2: {
-    vault: "DOCKING PORT ROTATING. GOOD LUCK, PILOT.",
+    vault: "CLAMP CODE SET. 360 POSSIBLE CODES. GOOD LUCK, PILOT.",
     story: [
-      "Pluton's shuttle must dock with VAULT station. The docking port spins around the ring.",
-      "Fire the clamps the moment the green port passes under the shuttle. Five docks in a row win; a miss starts the streak over. Each dock spins the ring faster, and later ones may turn it the other way.",
+      "Pluton's shuttle is at VAULT's docking ring, but the 4 clamps only open for the right code: 4 of the 6 colours, each used once, in the right order.",
+      "After every guess VAULT says how many clamps are LOCKED (right colour, right clamp) and how many are LOOSE (right colour, wrong clamp). You get 8 guesses a run; run out and VAULT picks a new code. Crack it and the flag submits itself.",
     ],
+    device: "CLAMP CONTROL",
+    format: "FLAG · DN{...}",
   },
   3: {
-    vault: "CHANNEL 9 IS NOT LEAKING. STOP LISTENING.",
+    vault: "CHANNEL 9 IS NOT LEAKING. AND IF IT WERE, YOU COULDN'T READ IT.",
     story: [
-      "VAULT's radio is leaking. Something repeats on channel 9, in beeps: Morse code.",
-      "Decode the message. Submit the word and the number after CODE, together, like COMET381.",
+      "VAULT's radio is leaking a Morse message on channel 9, three times over. Every radio test call opens with VVV (...- ...- ...-) before the message.",
+      "Something about VAULT's transmitter is off. Listen to how its VVV arrives, work out what is wrong, then decode the message. Submit the word and the number after CODE, together, like COMET381.",
     ],
+    device: "CHANNEL 9 RECEIVER",
+    format: "WORD + NUMBER, LIKE COMET381",
   },
   4: {
-    vault: "THOSE ARE JUST STARS. NOTHING TO SEE.",
+    vault: "THOSE ARE JUST STARS. SOME TWINKLE. NOTHING TO SEE.",
     story: [
       "In 1930, Clyde Tombaugh found Pluto by blinking between two photos of the same sky taken days apart. Stars stay still. Anything that moves is not a star.",
-      "VAULT hid 6 moving objects on your plates. Find them, read the letter in each one's cell from left to right, and submit the 6-letter word.",
+      "VAULT hid 6 moving objects on your plates, plus a few variable stars that brighten and dim but never move. Find the 6 that move, read the letter in each one's cell from left to right, and submit the 6-letter word.",
     ],
+    device: "PLATE VIEWER",
+    format: "6-LETTER WORD",
   },
   5: {
     vault: "THIS TERMINAL IS FOR AUTHORIZED STAFF. YOU ARE NOT STAFF.",
     story: [
       "You've reached VAULT's own terminal. Somewhere inside is the override phrase that drops the Perimeter.",
-      'Find it, run unlock with it, and submit the flag VAULT gives you. Type "help" to start.',
+      "Find it, run unlock with it, and submit the flag VAULT prints. VAULT locks the console for 10 minutes after 3 unlock tries, so be sure first.",
     ],
+    device: "VAULT CONSOLE",
+    format: "FLAG · DN{...}",
   },
 };
 
@@ -99,44 +114,65 @@ export default async function LockPage({
 
   return (
     <QualifierShell
+      wide
       title={`LOCK ${lock.n} · ${lock.title}`}
-      subtitle={`${lock.points} PTS · CREW ${player.team.name}`}
+      subtitle={
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="retro text-[10px] text-white">
+            {lock.points} PTS · CREW {player.team.name}
+          </span>
+          <Countdown to={q.endsAt.toISOString()} label="CLOSES IN" />
+        </div>
+      }
       back={{ href: "/ctf/qualifier", label: "BACK TO THE LOCKS" }}
     >
-      <Panel>
-        <VaultLine>{story.vault}</VaultLine>
-        {story.story.map((p) => (
-          <p key={p} className="text-sm leading-relaxed text-muted-foreground">
-            {p}
-          </p>
-        ))}
-      </Panel>
+      {/* Phone: briefing, puzzle, answer. Laptop: the puzzle on the left,
+          briefing and answer on the right. */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr] lg:items-start">
+        <Panel label="BRIEFING" className="lg:col-start-2 lg:row-start-1">
+          <VaultLine>{story.vault}</VaultLine>
+          {story.story.map((p) => (
+            <p
+              key={p}
+              className="text-sm leading-relaxed text-muted-foreground"
+            >
+              {p}
+            </p>
+          ))}
+        </Panel>
 
-      <Panel>
-        {lock.n === 1 && (
-          <BoardingPass
-            team={player.team.name}
-            flag={flagFor(key, teamId, 1)}
-          />
-        )}
-        {lock.n === 2 && <DockingGame />}
-        {lock.n === 3 && <RadioLock />}
-        {lock.n === 4 && (
-          <PlatesLock
-            letters={platesFor(key, teamId).letters}
-            cols={GRID_COLS}
-          />
-        )}
-        {lock.n === 5 && <TerminalLock />}
-      </Panel>
+        <Panel
+          label={story.device}
+          className="lg:col-start-1 lg:row-span-2 lg:row-start-1"
+        >
+          {lock.n === 1 && (
+            <BoardingPass
+              team={player.team.name}
+              flag={flagFor(key, teamId, 1)}
+            />
+          )}
+          {lock.n === 2 && <DockingCodes />}
+          {lock.n === 3 && <RadioLock chart={MORSE_CHART} />}
+          {lock.n === 4 && (
+            <PlatesLock
+              letters={platesFor(key, teamId).letters}
+              cols={GRID_COLS}
+            />
+          )}
+          {lock.n === 5 && <TerminalLock />}
+        </Panel>
 
-      <FlagForm
-        lock={lock.n}
-        kind={lock.answer}
-        hintCost={hintCost(lock)}
-        captured={!!solve}
-        hint={hint ? LOCK_HINTS[lock.n] : null}
-      />
+        <div className="lg:col-start-2 lg:row-start-2">
+          <FlagForm
+            lock={lock.n}
+            kind={lock.answer}
+            format={story.format}
+            hintCost={hintCost(lock)}
+            captured={!!solve}
+            hint={hint ? LOCK_HINTS[lock.n] : null}
+          />
+        </div>
+      </div>
     </QualifierShell>
   );
 }

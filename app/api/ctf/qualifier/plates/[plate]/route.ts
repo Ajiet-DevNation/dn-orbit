@@ -9,10 +9,11 @@ import {
   platePixels,
 } from "@/lib/qualifier-plates";
 import { lockLive, playContext } from "@/lib/qualifier-player";
+import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
 
 type Params = { params: Promise<{ plate: string }> };
 
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: Request, { params }: Params) {
   const { plate } = await params;
   const which = plate === "a.png" ? "a" : plate === "b.png" ? "b" : null;
   if (!which) return new Response("Not found", { status: 404 });
@@ -20,6 +21,14 @@ export async function GET(_req: Request, { params }: Params) {
   if (!play.ok) return play.res;
   const { q, player } = play.ctx;
   if (!lockLive(q, 4)) return new Response("No such lock", { status: 404 });
+  // Each one is built from scratch, which costs CPU: browsers cache it, so
+  // only a script asks this often.
+  const limit = rateLimit(
+    rateLimitKey(req, "qual-plates", player.registrationId),
+    20,
+    60_000,
+  );
+  if (!limit.ok) return tooManyRequests(limit);
   const plates = platesFor(qualifierSecret(), player.team.id);
   const png = encodePng(
     platePixels(plates, which, mulberry32(plates.noise[which])),
