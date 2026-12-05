@@ -24,8 +24,8 @@ const arg = (name: string) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
 const DRY_RUN = process.argv.includes("--dry-run");
 
-const startsAt = new Date(arg("starts") ?? "2026-12-09T00:00:00+05:30");
-const endsAt = new Date(arg("ends") ?? "2026-12-10T23:59:59+05:30");
+const startsAt = new Date(arg("starts") ?? "2026-12-08T21:00:00+05:30");
+const endsAt = new Date(arg("ends") ?? "2026-12-09T23:59:59+05:30");
 const seats = Number(arg("seats") ?? 12);
 const locks = (arg("locks") ?? "1,2,3,4,5").split(",").map(Number);
 
