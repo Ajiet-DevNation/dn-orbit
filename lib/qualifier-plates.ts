@@ -25,11 +25,18 @@ const CELL_MARGIN = 16;
 const CONSONANTS = "BDFGHJKLMNPRSTVZ";
 const VOWELS = "AEIOU";
 
+// Rude in English or Hindi: a team never gets one of these inside its word.
+// ponytail: substring blocklist, not exhaustive; add to it if one slips by.
+const RUDE =
+  /NIG|FAG|PENI|RAPE|KIKE|HOMO|SEMEN|PUSI|DIKE|NAZI|LODA|LODU|BOSADI|HARAMI|KAMINA|KUTA|KUTI|TATI|SALA|GADA|MADAR|BEHEN|SUAR|PILU/;
+
 export function codeWord(rand: () => number): string {
-  let w = "";
-  for (let i = 0; i < 3; i++)
-    w += pick(rand, [...CONSONANTS]) + pick(rand, [...VOWELS]);
-  return w;
+  for (;;) {
+    let w = "";
+    for (let i = 0; i < 3; i++)
+      w += pick(rand, [...CONSONANTS]) + pick(rand, [...VOWELS]);
+    if (!RUDE.test(w)) return w;
+  }
 }
 
 interface Star {
@@ -130,9 +137,10 @@ export function makePlates(rand: () => number): Plates {
     }
   });
 
-  const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  // Half vowels, from the code word's own letters: otherwise a script could
+  // keep only cells that fit consonant-vowel and guess through what's left.
   const letters = Array.from({ length: GRID_COLS * GRID_ROWS }, () =>
-    pick(rand, [...ABC]),
+    pick(rand, [...(rand() < 0.5 ? VOWELS : CONSONANTS)]),
   );
   movers.forEach((m, i) => {
     letters[m.row * GRID_COLS + m.col] = word[i];

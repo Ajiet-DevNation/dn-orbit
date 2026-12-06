@@ -323,11 +323,29 @@ describe("plates", () => {
     for (const w of words)
       expect(w).toMatch(/^([BDFGHJKLMNPRSTVZ][AEIOU]){3}$/);
     expect(new Set(words).size).toBeGreaterThan(1990);
+    for (const bad of ["HARAMI", "KAMINA", "LODA", "PENI", "RAPE", "NIG"])
+      expect(words.some((w) => w.includes(bad))).toBe(false);
     const teams = Array.from(
       { length: 200 },
       (_, i) => platesFor(KEY, `t${i}`).word,
     );
     expect(new Set(teams).size).toBeGreaterThan(195);
+  });
+
+  it("grid letters don't give the code word's pattern away", () => {
+    let vowels = 0;
+    let cells = 0;
+    for (let i = 0; i < 50; i++) {
+      const p = platesFor(KEY, `g${i}`);
+      const movers = new Set(p.movers.map((m) => m.row * GRID_COLS + m.col));
+      p.letters.forEach((l, k) => {
+        if (movers.has(k)) return;
+        cells++;
+        if ("AEIOU".includes(l)) vowels++;
+      });
+    }
+    expect(vowels / cells).toBeGreaterThan(0.42);
+    expect(vowels / cells).toBeLessThan(0.58);
   });
 
   it("draws both plates as valid PNGs that differ", () => {
