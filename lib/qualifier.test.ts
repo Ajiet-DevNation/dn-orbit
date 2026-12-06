@@ -40,11 +40,11 @@ import {
   toMorse,
 } from "./qualifier-morse";
 import {
+  codeWord,
   encodePng,
   GRID_COLS,
   PLATE_H,
   PLATE_W,
-  PLATE_WORDS,
   platePixels,
 } from "./qualifier-plates";
 import {
@@ -285,7 +285,7 @@ describe("plates", () => {
   it("hides six movers whose cells spell the word, left to right", () => {
     for (const id of [TEAM, OTHER, "a", "b", "c"]) {
       const p = platesFor(KEY, id);
-      expect(PLATE_WORDS).toContain(p.word as (typeof PLATE_WORDS)[number]);
+      expect(p.word).toMatch(/^([BDFGHJKLMNPRSTVZ][AEIOU]){3}$/);
       expect(p.movers).toHaveLength(6);
       const cols = p.movers.map((m) => m.col);
       expect([...cols].sort((a, b) => a - b)).toEqual(cols);
@@ -317,9 +317,17 @@ describe("plates", () => {
     }
   });
 
-  it("has a word list of unique six-letter words", () => {
-    expect(PLATE_WORDS.every((w) => /^[A-Z]{6}$/.test(w))).toBe(true);
-    expect(new Set(PLATE_WORDS).size).toBe(PLATE_WORDS.length);
+  it("makes sayable code words that spread out (no short list to guess)", () => {
+    const rand = mulberry32(7);
+    const words = Array.from({ length: 2000 }, () => codeWord(rand));
+    for (const w of words)
+      expect(w).toMatch(/^([BDFGHJKLMNPRSTVZ][AEIOU]){3}$/);
+    expect(new Set(words).size).toBeGreaterThan(1990);
+    const teams = Array.from(
+      { length: 200 },
+      (_, i) => platesFor(KEY, `t${i}`).word,
+    );
+    expect(new Set(teams).size).toBeGreaterThan(195);
   });
 
   it("draws both plates as valid PNGs that differ", () => {

@@ -190,7 +190,7 @@ export function makeTerminalWorld(rand: () => number): TerminalWorld {
       `THE ONE SHIFTED BY THE CODE THAT WAS IN USE ON ${day(writtenDay)}.`,
       "MOVE ITS LETTERS BACK BY THAT CODE.",
       "OLD_LOCK.ENC IS FROM LAST YEAR. IGNORE IT.",
-      "PS: VAULT LOCKS THE CONSOLE AFTER 3 UNLOCK TRIES. DON'T GUESS.",
+      `PS: VAULT LOCKS THE CONSOLE AFTER ${UNLOCK_TRIES} UNLOCK TRIES. DON'T GUESS.`,
     ].join("\n"),
   );
   files.set(
@@ -220,6 +220,10 @@ export function makeTerminalWorld(rand: () => number): TerminalWorld {
 
 /** Every command, for `help` and the page's command list. `fill` is what a
  *  click puts in the prompt; one ending in a space waits for an argument. */
+/** unlock tries per team; the route counts them in Postgres. */
+export const UNLOCK_TRIES = 2;
+export const UNLOCK_WINDOW_MIN = 15;
+
 export const TERMINAL_COMMANDS = [
   { usage: "help", fill: "help", does: "LIST THE COMMANDS" },
   { usage: "ls", fill: "ls", does: "LIST FILES HERE" },
@@ -240,7 +244,7 @@ export const TERMINAL_COMMANDS = [
   {
     usage: "unlock <phrase>",
     fill: "unlock ",
-    does: "TRY THE OVERRIDE PHRASE (3 TRIES PER 10 MINUTES)",
+    does: `TRY THE OVERRIDE PHRASE (${UNLOCK_TRIES} TRIES PER ${UNLOCK_WINDOW_MIN} MINUTES)`,
   },
   { usage: "clear", fill: "clear", does: "CLEAR THE SCREEN" },
 ] as const;
