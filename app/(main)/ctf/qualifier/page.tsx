@@ -8,6 +8,7 @@ import { Countdown } from "./Countdown";
 import { HubClient } from "./HubClient";
 import { PlayLinkForm } from "./PlayLinkForm";
 import { Panel, QualifierShell, VaultLine } from "./QualifierShell";
+import { TeamPassForm } from "./TeamPassForm";
 
 export const metadata: Metadata = {
   title: "Pre-Flight Clearance · CTF 2.0 qualifier",
@@ -90,6 +91,17 @@ export default async function QualifierHub({
             </Link>
           </p>
           {!player && state !== "closed" && <PlayLinkForm />}
+        </Panel>
+      </QualifierShell>
+    );
+
+  // Before the window the sealed page shows nothing secret, so no password.
+  if (!player.unlocked && state !== "before")
+    return (
+      <QualifierShell title="CREW PASSWORD" subtitle={intro}>
+        <Panel>
+          <VaultLine>CREW {player.team.name}. STATE YOUR PASSWORD.</VaultLine>
+          <TeamPassForm />
         </Panel>
       </QualifierShell>
     );

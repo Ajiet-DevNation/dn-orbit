@@ -96,7 +96,7 @@ export default async function LockPage({
   if (!q || !lockLive(q, lock.n)) notFound();
   if (windowState(q) !== "open") redirect("/ctf/qualifier");
   const player = await currentPlayer(q.eventId);
-  if (!player?.team) redirect("/ctf/qualifier");
+  if (!player?.team || !player.unlocked) redirect("/ctf/qualifier");
   const teamId = player.team.id;
 
   const [solve, hint] = await Promise.all([

@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { auth } from "./auth";
 import { db } from "./db";
+import { passProofOk, qualifierSecret } from "./qualifier";
 import { type WindowState, windowState } from "./qualifier-locks";
 import {
   myRegistrationWhere,
@@ -58,13 +59,29 @@ export interface Player {
   registrationId: string;
   name: string;
   team: { id: string; name: string; size: number } | null;
+  /** This device gave the team password (lib/qualifier.ts teamPassword). */
+  unlocked: boolean;
+}
+
+/** One cookie per event: proof this device typed the team password. */
+export const passCookieName = (eventId: string) => `orbit_qpass_${eventId}`;
+
+export function passCookieOptions(secure: boolean) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure,
+    path: "/",
+    maxAge: 30 * 24 * 60 * 60,
+  };
 }
 
 export async function currentPlayer(eventId: string): Promise<Player | null> {
   const session = await auth();
+  const jar = await cookies();
   const where = myRegistrationWhere(
     eventId,
-    parseRegCookie((await cookies()).get(regCookieName(eventId))?.value),
+    parseRegCookie(jar.get(regCookieName(eventId))?.value),
     session?.user.id,
   );
   if (!where) return null;
@@ -89,6 +106,13 @@ export async function currentPlayer(eventId: string): Promise<Player | null> {
     team: reg.team
       ? { id: reg.team.id, name: reg.team.name, size: reg.team._count.members }
       : null,
+    unlocked:
+      !!reg.team &&
+      passProofOk(
+        qualifierSecret(),
+        reg.team.id,
+        jar.get(passCookieName(eventId))?.value,
+      ),
   };
 }
 
@@ -121,6 +145,11 @@ export async function playContext(
     };
   if (!player.team)
     return { ok: false, res: refuse(403, "You're not in a team") };
+  if (!player.unlocked)
+    return {
+      ok: false,
+      res: refuse(403, "Enter your team password on the qualifier page first"),
+    };
   return {
     ok: true,
     ctx: { q, player: { ...player, team: player.team }, state },
