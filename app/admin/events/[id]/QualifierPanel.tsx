@@ -1,10 +1,21 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/8bit-toast";
 import { useConfirm } from "@/components/ui/PixelConfirm";
 import { PixelModal } from "@/components/ui/PixelModal";
+import {
+  fromIstParts,
+  fromPicker,
+  istLabel,
+  maskDate,
+  maskTime,
+  spanLabel,
+  toIstParts,
+  toPicker,
+  windowProblem,
+} from "@/lib/ist-time";
 import { LOCKS } from "@/lib/qualifier-locks";
 import type { TeamDecision } from "@/lib/teams";
 import { errorMessage } from "@/lib/utils";
@@ -30,26 +41,11 @@ export interface QualifierRow {
 
 const badge = "retro inline-block border-2 px-2 py-1 text-[8px]";
 const btn =
-  "retro border-2 px-3 py-2 text-[8px] transition-colors disabled:opacity-50";
+  "retro border-2 px-3 py-2 text-[8px] transition-colors disabled:opacity-40";
 const testBtn = `${btn} border-white/20 text-white/80 hover:border-brand`;
 const realBtn = `${btn} border-brand text-brand-light hover:bg-brand/10`;
 const field =
   "border-2 border-white/15 bg-black px-2 py-1.5 font-mono text-base text-white outline-none focus:border-brand sm:text-xs";
-
-const IST = new Intl.DateTimeFormat("en-IN", {
-  timeZone: "Asia/Kolkata",
-  day: "numeric",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit",
-});
-
-// <input type="datetime-local"> speaks IST wall clock; the API takes instants.
-const IST_MS = 330 * 60_000;
-const toIstInput = (iso: string) =>
-  new Date(new Date(iso).getTime() + IST_MS).toISOString().slice(0, 16);
-const fromIstInput = (v: string) => `${v}:00+05:30`;
 
 async function post(url: string, body: unknown, method = "POST") {
   const res = await fetch(url, {
@@ -60,6 +56,21 @@ async function post(url: string, body: unknown, method = "POST") {
   if (!res.ok) throw new Error(await errorMessage(res));
   return res.json();
 }
+
+// The clock for "opens in 2h" lines. Null on the server and the first paint,
+// so the server's HTML and the browser's agree.
+function useNow() {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+
+const byNumber = (a: number, b: number) => a - b;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "S"}`;
 
 type SendResult = { sent: number; failed: number; remaining: number };
 
@@ -72,16 +83,18 @@ type Windows = {
   testEndsAt: string | null;
 };
 
-/** Qualifier controls and results on the roster: the window, invites and
- *  results (each with a test send to test teams), the ranking per year group
- *  with the proposed shortlist, and each team's answers. Admins only. */
+type Run = (label: string, job: () => Promise<void>) => Promise<void>;
+type Confirm = ReturnType<typeof useConfirm>["confirm"];
+
+/** Qualifier controls and results on the roster: the real and test windows,
+ *  the emails (each with a test send to test teams), the ranking per year
+ *  group with the proposed shortlist, and each team's answers. Admins only. */
 export function QualifierPanel({
   eventId,
   rows,
   seats,
   window: w,
   invites,
-  windowLabel,
   state,
 }: {
   eventId: string;
@@ -90,10 +103,10 @@ export function QualifierPanel({
   window: Windows;
   /** Real team members, and how many have their invite. */
   invites: { total: number; sent: number };
-  windowLabel: string;
   state: "before" | "open" | "closed";
 }) {
   const router = useRouter();
+  const now = useNow();
   const { confirm, dialog } = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
   const [answersFor, setAnswersFor] = useState<QualifierRow | null>(null);
@@ -101,15 +114,15 @@ export function QualifierPanel({
   const real = rows.filter((r) => !r.isTest);
   const tests = rows.filter((r) => r.isTest);
   const groups = [
+    {
+      label: "TEST TEAMS · HIDDEN FROM PLAYERS, NEVER PICKED",
+      rows: tests,
+    },
     ...["1st", "2nd", "3rd"].map((g) => ({
       label: `${g.toUpperCase()} YEAR${g === "3rd" ? " (+4TH)" : ""}`,
       rows: real.filter((r) => r.group === g),
     })),
     { label: "NO YEAR GIVEN", rows: real.filter((r) => r.group == null) },
-    {
-      label: "TEST TEAMS · HIDDEN FROM PLAYERS, NEVER PICKED",
-      rows: tests,
-    },
   ].filter((g) => g.rows.length > 0);
 
   const changes = real.filter((r) => r.proposal && r.decision !== r.proposal);
@@ -117,9 +130,18 @@ export function QualifierPanel({
   const waiting = real.filter((r) => r.proposal === "waitlisted").length;
   const testMembers = tests.reduce((s, r) => s + r.size, 0);
   const left = invites.total - invites.sent;
+  const realLabel = `${istLabel(w.startsAt)} → ${istLabel(w.endsAt)} IST`;
+  const until = (iso: string) =>
+    now == null ? "" : spanLabel(Date.parse(iso) - now).toUpperCase();
+  const phase =
+    state === "before"
+      ? `NOT OPEN YET${now ? ` · OPENS IN ${until(w.startsAt)}` : ""}`
+      : state === "open"
+        ? `OPEN NOW${now ? ` · CLOSES IN ${until(w.endsAt)}` : ""}`
+        : "OVER";
 
   // One action at a time; the label shows progress.
-  const run = async (label: string, job: () => Promise<void>) => {
+  const run: Run = async (label, job) => {
     setBusy(label);
     try {
       await job();
@@ -140,7 +162,7 @@ export function QualifierPanel({
   const testSend = (kind: "invite" | "results") =>
     run("SENDING TEST", async () => {
       if (testMembers === 0)
-        throw new Error("No test team yet. Mark a team TEST first.");
+        throw new Error("No test team yet. Press MAKE TEST on a team first.");
       const r: SendResult = await post("/api/admin/qualifier/send", {
         eventId,
         kind,
@@ -152,7 +174,7 @@ export function QualifierPanel({
   const realInvites = async () => {
     const ok = await confirm({
       title: "SEND REAL INVITES?",
-      message: `${left} people get the invite with their team's password. The mail says the qualifier is open ${windowLabel}: check that is the real window. Test teams are skipped, and nobody gets it twice.`,
+      message: `${left} people get the invite with their team's password. The mail says the qualifier is open ${realLabel}: check that is right. Test teams are skipped, and nobody gets it twice.`,
       confirmLabel: "SEND",
       typeToConfirm: "SEND",
     });
@@ -207,7 +229,7 @@ export function QualifierPanel({
     const ok = await confirm({
       title: isTest ? "MAKE TEST TEAM?" : "MAKE REAL TEAM?",
       message: isTest
-        ? `"${r.name}" can then play any time, is hidden from the public board, is never picked, and gets no real emails. Only do this for the club's own test team.`
+        ? `"${r.name}" then plays in the test window, is hidden from the public board, is never picked, and gets no real emails. Only do this for the club's own test team.`
         : `"${r.name}" goes back to a normal team. Only possible while it has no captures or hints.`,
       confirmLabel: isTest ? "MAKE TEST" : "MAKE REAL",
     });
@@ -223,10 +245,16 @@ export function QualifierPanel({
 
   return (
     <div className="space-y-4 border-2 border-brand/30 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="retro text-[9px] tracking-widest text-brand-light">
-          QUALIFIER · {state.toUpperCase()} · {windowLabel} · {seats} SEATS
-        </span>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-2">
+          <span className="retro block text-[9px] tracking-widest text-brand-light">
+            QUALIFIER · {phase}
+          </span>
+          <p className="font-mono text-xs text-zinc-300">
+            Real window: {realLabel} · {seats} seats · locks{" "}
+            {[...w.locks].sort(byNumber).join(", ")}
+          </p>
+        </div>
         {busy && (
           <span
             role="status"
@@ -237,12 +265,13 @@ export function QualifierPanel({
         )}
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 lg:grid-cols-2">
         <WindowCard
           eventId={eventId}
           seats={seats}
           window={w}
           state={state}
+          now={now}
           disabled={!!busy}
           confirm={confirm}
           run={run}
@@ -250,13 +279,27 @@ export function QualifierPanel({
         <TestWindowCard
           eventId={eventId}
           window={w}
+          tests={tests}
+          now={now}
           disabled={!!busy}
           confirm={confirm}
           run={run}
         />
-        <Card
+      </div>
+
+      <section className="space-y-3 border-2 border-white/10 p-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="retro text-[8px] tracking-widest text-zinc-400">
+            EMAILS
+          </span>
+          <span className="text-[11px] text-zinc-500">
+            SEND TEST mails only test-team members ({testMembers}), with [TEST]
+            in the subject.
+          </span>
+        </div>
+        <EmailRow
           title="INVITES"
-          note={`${invites.sent} of ${invites.total} members invited. Each mail has the team's password. New members join until registration closes: press again then to invite them. Test: ${testMembers} test-team member(s) only.`}
+          note={`${invites.sent} of ${invites.total} members invited. Each mail has the team's password. People who join later: press again.`}
         >
           <button
             type="button"
@@ -264,7 +307,7 @@ export function QualifierPanel({
             disabled={!!busy}
             className={testBtn}
           >
-            TEST INVITE
+            SEND TEST
           </button>
           <button
             type="button"
@@ -272,15 +315,15 @@ export function QualifierPanel({
             disabled={!!busy || left === 0 || state === "closed"}
             className={realBtn}
           >
-            {left === 0 ? "ALL INVITED" : `SEND REAL INVITES (${left})`}
+            {left === 0 ? "ALL INVITED" : `SEND REAL (${left})`}
           </button>
-        </Card>
-        <Card
+        </EmailRow>
+        <EmailRow
           title="RESULTS"
           note={
             state === "closed"
-              ? `Proposal: ${picked} shortlisted, ${waiting} waiting list, the rest no email. Test: both result emails to test teams only.`
-              : "Real results unlock when the window closes. Test: both result emails to test teams only."
+              ? `Proposal: ${picked} shortlisted, ${waiting} waiting list, the rest no email.`
+              : `Real results unlock when the real window closes, ${istLabel(w.endsAt)} IST. The test send works now.`
           }
         >
           <button
@@ -289,7 +332,7 @@ export function QualifierPanel({
             disabled={!!busy}
             className={testBtn}
           >
-            TEST RESULTS
+            SEND TEST
           </button>
           <button
             type="button"
@@ -298,18 +341,20 @@ export function QualifierPanel({
             className={realBtn}
           >
             {state !== "closed"
-              ? "REAL RESULTS (AFTER CLOSE)"
+              ? "SEND REAL · LOCKED"
               : changes.length === 0
                 ? "RESULTS SENT"
-                : `SEND REAL RESULTS (${changes.length} TEAMS)`}
+                : `SEND REAL (${plural(changes.length, "TEAM")})`}
           </button>
-        </Card>
-      </div>
+        </EmailRow>
+      </section>
 
       {groups.map((g) => (
         <div key={g.label} className="space-y-2">
-          <span className="retro block text-[8px] tracking-widest text-zinc-500">
-            {g.label} · {g.rows.length} TEAMS
+          <span
+            className={`retro block text-[8px] tracking-widest ${g.rows === tests ? "text-[#facc15]" : "text-zinc-500"}`}
+          >
+            {g.label} · {plural(g.rows.length, "TEAM")}
           </span>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[48rem] text-left font-mono text-xs">
@@ -331,7 +376,11 @@ export function QualifierPanel({
                     key={r.teamId}
                     className="border-t border-white/10 text-white/80"
                   >
-                    <td className="py-2 pr-3">{r.rank}</td>
+                    {/* Teams that haven't started all tie: a column of 1s
+                        says nothing. */}
+                    <td className="py-2 pr-3">
+                      {r.solved.length || r.hints ? r.rank : "—"}
+                    </td>
                     <td className="py-2 pr-3 text-white">
                       {r.name}
                       <span className="ml-2 text-zinc-500">({r.size})</span>
@@ -344,7 +393,7 @@ export function QualifierPanel({
                     </td>
                     <td className="py-2 pr-3">{r.hints}</td>
                     <td className="py-2 pr-3 text-zinc-400">
-                      {r.lastAt ? IST.format(new Date(r.lastAt)) : "—"}
+                      {r.lastAt ? istLabel(r.lastAt) : "—"}
                     </td>
                     <td className="py-2 pr-3">
                       <ProposalBadge row={r} />
@@ -416,7 +465,7 @@ function Card({
   children,
 }: {
   title: string;
-  note: string;
+  note: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -424,9 +473,137 @@ function Card({
       <span className="retro text-[8px] tracking-widest text-zinc-400">
         {title}
       </span>
-      <p className="text-[11px] leading-relaxed text-zinc-500">{note}</p>
-      <div className="mt-auto flex flex-wrap gap-2">{children}</div>
+      <p className="text-[11px] leading-relaxed text-zinc-400">{note}</p>
+      <div className="flex flex-wrap items-start gap-2">{children}</div>
     </section>
+  );
+}
+
+function EmailRow({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid gap-2 border-t border-white/10 pt-3 sm:grid-cols-[6rem_1fr_auto] sm:items-center">
+      <span className="retro text-[8px] tracking-widest text-white/80">
+        {title}
+      </span>
+      <p className="text-[11px] leading-relaxed text-zinc-400">{note}</p>
+      <div className="flex flex-wrap gap-2 sm:justify-end">{children}</div>
+    </div>
+  );
+}
+
+type Parts = { date: string; time: string };
+const EMPTY: Parts = { date: "", time: "" };
+const same = (a: Parts, b: Parts) => a.date === b.date && a.time === b.time;
+
+/** A DD-MM-YYYY date and 24-hour time in IST, with a calendar button and the
+ *  time read back in words with AM/PM. */
+function DateTimeField({
+  label,
+  value,
+  onChange,
+  now,
+}: {
+  label: string;
+  value: Parts;
+  onChange: (v: Parts) => void;
+  now: number | null;
+}) {
+  const picker = useRef<HTMLInputElement>(null);
+  const iso = fromIstParts(value.date, value.time);
+  const empty = !value.date && !value.time;
+  const when =
+    iso && now != null
+      ? Date.parse(iso) > now
+        ? ` · in ${spanLabel(Date.parse(iso) - now)}`
+        : ` · ${spanLabel(now - Date.parse(iso))} ago`
+      : "";
+
+  return (
+    <div className="flex w-full flex-col gap-1 font-mono text-[11px] text-zinc-400">
+      {label}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          aria-label={`${label} date, DD-MM-YYYY`}
+          placeholder="DD-MM-YYYY"
+          inputMode="numeric"
+          maxLength={10}
+          value={value.date}
+          onChange={(e) =>
+            onChange({ ...value, date: maskDate(e.target.value) })
+          }
+          className={`${field} w-32`}
+        />
+        <input
+          aria-label={`${label} time, 24-hour HH:MM`}
+          placeholder="HH:MM"
+          inputMode="numeric"
+          maxLength={5}
+          value={value.time}
+          onChange={(e) =>
+            onChange({ ...value, time: maskTime(e.target.value) })
+          }
+          className={`${field} w-20`}
+        />
+        <span className="relative">
+          <button
+            type="button"
+            aria-label={`Pick ${label.toLowerCase()} on a calendar`}
+            onClick={() => picker.current?.showPicker?.()}
+            className={`${btn} border-white/15 text-white/70 hover:border-brand`}
+          >
+            CALENDAR
+          </button>
+          {/* The browser's own calendar; the typed boxes above stay the
+              source of truth. */}
+          <input
+            ref={picker}
+            type="datetime-local"
+            tabIndex={-1}
+            aria-hidden
+            value={toPicker(value.date, value.time)}
+            onChange={(e) => {
+              if (e.target.value) onChange(fromPicker(e.target.value));
+            }}
+            className="pointer-events-none absolute bottom-0 left-0 size-px opacity-0"
+          />
+        </span>
+      </div>
+      {!empty && (
+        <span className={iso ? "text-white" : "text-red-400"}>
+          {iso
+            ? `${istLabel(iso)} IST${when}`
+            : "Type the date as DD-MM-YYYY and the time as HH:MM (24-hour, 21:00 is 9 PM)."}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The window's length, or what is wrong with it. */
+function WindowCheck({
+  start,
+  end,
+  now,
+}: {
+  start: string;
+  end: string;
+  now: number | null;
+}) {
+  const p = windowProblem(start, end, now ?? 0);
+  if (p.error) return <p className="text-[11px] text-red-400">{p.error}</p>;
+  if (p.warn) return <p className="text-[11px] text-[#facc15]">{p.warn}</p>;
+  return (
+    <p className="text-[11px] text-zinc-400">
+      Open for {spanLabel(Date.parse(end) - Date.parse(start))}.
+    </p>
   );
 }
 
@@ -435,6 +612,7 @@ function WindowCard({
   seats,
   window: w,
   state,
+  now,
   disabled,
   confirm,
   run,
@@ -443,21 +621,52 @@ function WindowCard({
   seats: number;
   window: Windows;
   state: "before" | "open" | "closed";
+  now: number | null;
   disabled: boolean;
-  confirm: ReturnType<typeof useConfirm>["confirm"];
-  run: (label: string, job: () => Promise<void>) => Promise<void>;
+  confirm: Confirm;
+  run: Run;
 }) {
-  const [start, setStart] = useState(() => toIstInput(w.startsAt));
-  const [end, setEnd] = useState(() => toIstInput(w.endsAt));
+  const [start, setStart] = useState(() => toIstParts(w.startsAt));
+  const [end, setEnd] = useState(() => toIstParts(w.endsAt));
   const [seatCount, setSeatCount] = useState(String(seats));
   const [locks, setLocks] = useState(w.locks);
 
+  const startIso = fromIstParts(start.date, start.time);
+  const endIso = fromIstParts(end.date, end.time);
+  const seatsOk =
+    /^\d+$/.test(seatCount) && +seatCount >= 1 && +seatCount <= 100;
+  const lockKey = (ls: number[]) => [...ls].sort(byNumber).join(", ");
+  // Any edit, even a half-typed one, shows SAVE and UNDO.
+  const dirty =
+    !same(start, toIstParts(w.startsAt)) ||
+    !same(end, toIstParts(w.endsAt)) ||
+    seatCount !== String(seats) ||
+    lockKey(locks) !== lockKey(w.locks);
+  const problem = startIso && endIso ? windowProblem(startIso, endIso, 0) : {};
+  const canSave =
+    dirty &&
+    !!startIso &&
+    !!endIso &&
+    seatsOk &&
+    locks.length > 0 &&
+    !problem.error &&
+    !disabled;
+
+  const undo = () => {
+    setStart(toIstParts(w.startsAt));
+    setEnd(toIstParts(w.endsAt));
+    setSeatCount(String(seats));
+    setLocks(w.locks);
+  };
+
   const save = async () => {
+    if (!startIso || !endIso) return;
+    const warn = windowProblem(startIso, endIso, Date.now()).warn;
     const ok = await confirm({
-      title: "CHANGE THE WINDOW?",
-      message: `Open ${start.replace("T", " ")} to ${end.replace("T", " ")} IST, ${seatCount} seats, locks ${[...locks].sort().join(", ")}. ${state === "open" ? "The qualifier is live: every team sees this at once." : "Invites already sent still show the old times."}`,
+      title: "CHANGE THE REAL WINDOW?",
+      message: `Open ${istLabel(startIso)} to ${istLabel(endIso)} IST, ${seatCount} seats, locks ${lockKey(locks)}.${warn ? ` ${warn}` : ""} ${state === "open" ? "The qualifier is live: every team sees this at once." : "Invites already sent still show the old times."}`,
       confirmLabel: "SAVE",
-      danger: state === "open",
+      danger: state === "open" || !!warn,
     });
     if (!ok) return;
     await run("SAVING", async () => {
@@ -465,54 +674,46 @@ function WindowCard({
         "/api/admin/qualifier/window",
         {
           eventId,
-          startsAt: fromIstInput(start),
-          endsAt: fromIstInput(end),
+          startsAt: startIso,
+          endsAt: endIso,
           seats: Number(seatCount),
           locks,
         },
         "PUT",
       );
-      toast.success("Window saved");
+      toast.success("Real window saved");
     });
   };
 
   return (
     <Card
-      title="REAL WINDOW (IST)"
-      note="When real teams can play. The invite email states it."
+      title="REAL WINDOW · IST"
+      note="When real teams can play. The invite email states it. Time is 24-hour: 21:00 is 9 PM."
     >
-      <div className="grid w-full gap-2 font-mono text-[11px] text-zinc-400">
-        <label className="flex flex-col gap-1">
-          OPENS
-          <input
-            type="datetime-local"
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-            className={field}
-          />
-        </label>
-        <label className="flex flex-col gap-1">
-          CLOSES
-          <input
-            type="datetime-local"
-            value={end}
-            onChange={(e) => setEnd(e.target.value)}
-            className={field}
-          />
-        </label>
-        <div className="flex flex-wrap items-end gap-3">
+      <div className="grid w-full gap-3">
+        <DateTimeField
+          label="OPENS"
+          value={start}
+          onChange={setStart}
+          now={now}
+        />
+        <DateTimeField label="CLOSES" value={end} onChange={setEnd} now={now} />
+        {startIso && endIso && (
+          <WindowCheck start={startIso} end={endIso} now={now} />
+        )}
+        <div className="flex flex-wrap items-end gap-4 font-mono text-[11px] text-zinc-400">
           <label className="flex flex-col gap-1">
             SEATS
             <input
-              type="number"
-              min={1}
-              max={100}
+              inputMode="numeric"
               value={seatCount}
-              onChange={(e) => setSeatCount(e.target.value)}
+              onChange={(e) =>
+                setSeatCount(e.target.value.replace(/\D/g, "").slice(0, 3))
+              }
               className={`${field} w-20`}
             />
           </label>
-          <fieldset className="flex flex-wrap items-center gap-2">
+          <fieldset className="flex flex-wrap items-center gap-3">
             <legend className="mb-1">LOCKS</legend>
             {LOCKS.map((l) => (
               <label key={l.n} className="flex items-center gap-1">
@@ -533,15 +734,26 @@ function WindowCard({
             ))}
           </fieldset>
         </div>
+        {!seatsOk && (
+          <p className="text-[11px] text-red-400">Seats: 1 to 100.</p>
+        )}
+        {locks.length === 0 && (
+          <p className="text-[11px] text-red-400">Pick at least one lock.</p>
+        )}
       </div>
       <button
         type="button"
         onClick={save}
-        disabled={disabled || !start || !end || locks.length === 0}
+        disabled={!canSave}
         className={realBtn}
       >
-        SAVE WINDOW
+        {dirty ? "SAVE REAL WINDOW" : "SAVED"}
       </button>
+      {dirty && (
+        <button type="button" onClick={undo} className={testBtn}>
+          UNDO
+        </button>
+      )}
     </Card>
   );
 }
@@ -549,30 +761,55 @@ function WindowCard({
 function TestWindowCard({
   eventId,
   window: w,
+  tests,
+  now,
   disabled,
   confirm,
   run,
 }: {
   eventId: string;
   window: Windows;
+  tests: QualifierRow[];
+  now: number | null;
   disabled: boolean;
-  confirm: ReturnType<typeof useConfirm>["confirm"];
-  run: (label: string, job: () => Promise<void>) => Promise<void>;
+  confirm: Confirm;
+  run: Run;
 }) {
-  const [start, setStart] = useState(() =>
-    w.testStartsAt ? toIstInput(w.testStartsAt) : "",
-  );
-  const [end, setEnd] = useState(() =>
-    w.testEndsAt ? toIstInput(w.testEndsAt) : "",
-  );
-  const set = w.testStartsAt != null;
+  const saved = {
+    start: w.testStartsAt ? toIstParts(w.testStartsAt) : EMPTY,
+    end: w.testEndsAt ? toIstParts(w.testEndsAt) : EMPTY,
+  };
+  const [start, setStart] = useState(saved.start);
+  const [end, setEnd] = useState(saved.end);
+  const set = w.testStartsAt != null && w.testEndsAt != null;
+
+  const startIso = fromIstParts(start.date, start.time);
+  const endIso = fromIstParts(end.date, end.time);
+  const dirty = !same(start, saved.start) || !same(end, saved.end);
+  const problem = startIso && endIso ? windowProblem(startIso, endIso, 0) : {};
+  const canSave =
+    dirty && !!startIso && !!endIso && !problem.error && !disabled;
+
+  // What the saved test window means right now.
+  const status = (() => {
+    if (!set || !w.testStartsAt || !w.testEndsAt)
+      return "NOT SET: test teams can play any time until the real window closes.";
+    if (now == null) return "";
+    const s = Date.parse(w.testStartsAt);
+    const e = Date.parse(w.testEndsAt);
+    if (now < s) return `STARTS IN ${spanLabel(s - now).toUpperCase()}.`;
+    if (now < e) return `OPEN NOW · closes in ${spanLabel(e - now)}.`;
+    return "OVER: test teams can't play until you set a new window or clear it.";
+  })();
 
   const save = async (clear: boolean) => {
+    if (!clear && (!startIso || !endIso)) return;
     const ok = await confirm({
       title: clear ? "CLEAR THE TEST WINDOW?" : "SET THE TEST WINDOW?",
-      message: clear
-        ? "Test teams can then play any time before the real window ends."
-        : `Test teams can play only from ${start.replace("T", " ")} to ${end.replace("T", " ")} IST. Real teams are not affected.`,
+      message:
+        clear || !startIso || !endIso
+          ? "Test teams can then play any time before the real window ends."
+          : `Test teams can play only from ${istLabel(startIso)} to ${istLabel(endIso)} IST. Real teams are not affected.`,
       confirmLabel: "SAVE",
       danger: false,
     });
@@ -582,14 +819,14 @@ function TestWindowCard({
         "/api/admin/qualifier/test-window",
         {
           eventId,
-          startsAt: clear ? null : fromIstInput(start),
-          endsAt: clear ? null : fromIstInput(end),
+          startsAt: clear ? null : startIso,
+          endsAt: clear ? null : endIso,
         },
         "PUT",
       );
       if (clear) {
-        setStart("");
-        setEnd("");
+        setStart(EMPTY);
+        setEnd(EMPTY);
       }
       toast.success(clear ? "Test window cleared" : "Test window saved");
     });
@@ -597,42 +834,50 @@ function TestWindowCard({
 
   return (
     <Card
-      title="TEST WINDOW (IST)"
+      title="TEST WINDOW · IST"
       note={
-        set
-          ? "When test teams can play: a rehearsal. Real teams are not affected."
-          : "Not set: test teams can play any time before the real window ends. Set one to rehearse a real start and close."
+        <>
+          <span className="text-white">{status}</span>{" "}
+          {tests.length
+            ? `Test team${tests.length === 1 ? "" : "s"}: ${tests.map((t) => `${t.name} (${t.size})`).join(", ")}.`
+            : "No test team yet: press MAKE TEST on your team below."}{" "}
+          Real teams are not affected.
+        </>
       }
     >
-      <div className="grid w-full gap-2 font-mono text-[11px] text-zinc-400">
-        <label className="flex flex-col gap-1">
-          OPENS
-          <input
-            type="datetime-local"
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-            className={field}
-          />
-        </label>
-        <label className="flex flex-col gap-1">
-          CLOSES
-          <input
-            type="datetime-local"
-            value={end}
-            onChange={(e) => setEnd(e.target.value)}
-            className={field}
-          />
-        </label>
+      <div className="grid w-full gap-3">
+        <DateTimeField
+          label="OPENS"
+          value={start}
+          onChange={setStart}
+          now={now}
+        />
+        <DateTimeField label="CLOSES" value={end} onChange={setEnd} now={now} />
+        {startIso && endIso && (
+          <WindowCheck start={startIso} end={endIso} now={now} />
+        )}
       </div>
       <button
         type="button"
         onClick={() => save(false)}
-        disabled={disabled || !start || !end}
+        disabled={!canSave}
         className={testBtn}
       >
-        SAVE TEST WINDOW
+        {dirty || !set ? "SAVE TEST WINDOW" : "SAVED"}
       </button>
-      {set && (
+      {dirty && (
+        <button
+          type="button"
+          onClick={() => {
+            setStart(saved.start);
+            setEnd(saved.end);
+          }}
+          className={testBtn}
+        >
+          UNDO
+        </button>
+      )}
+      {set && !dirty && (
         <button
           type="button"
           onClick={() => save(true)}
