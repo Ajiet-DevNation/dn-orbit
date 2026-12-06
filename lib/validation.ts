@@ -327,6 +327,10 @@ export const qualifierTerminalSchema = z.object({
   line: z.string().max(200),
 });
 
+export const qualifierPassSchema = z.object({
+  password: z.string().min(1).max(64),
+});
+
 export const qualifierLinkSchema = z.object({
   email: z.string().trim().email().max(254),
 });

@@ -5,6 +5,10 @@
 // a "qualifier.invite" audit row), so a second run only reaches people added
 // since, or those the first run couldn't reach. Respects the daily mail caps.
 //
+// Each mail carries the team's password, made from QUALIFIER_SECRET. The
+// local secret must equal the one on Vercel: compare the printed secret check
+// with the admin answers panel before sending.
+//
 // Usage:
 //   bun run scripts/emailQualifierInvite.ts --dry-run   # who would get it
 //   bun run scripts/emailQualifierInvite.ts
@@ -13,6 +17,7 @@ import "dotenv/config";
 import { db } from "../lib/db";
 import { formatEventDateLong, formatEventTime } from "../lib/event-format";
 import { SITE_URL, sendMail } from "../lib/mail";
+import { qualifierSecret, secretCheck, teamPassword } from "../lib/qualifier";
 import { qualifierInviteMail } from "../lib/qualifier-mail";
 import { mailAllowed } from "../lib/rate-limit-db";
 
@@ -45,11 +50,16 @@ async function main() {
       id: true,
       name: true,
       email: true,
-      team: { select: { name: true } },
+      team: { select: { id: true, name: true } },
     },
   });
+  // Passwords come from this secret: it must be the one Vercel runs with.
+  const key = qualifierSecret();
   console.log(
     `Mode: ${DRY_RUN ? "DRY RUN" : "SEND"} · ${members.length} team members`,
+  );
+  console.log(
+    `Secret check: ${secretCheck(key)} (must match "secret check" in the admin answers panel)`,
   );
 
   const eventLabel = [
@@ -71,6 +81,7 @@ async function main() {
       eventLabel,
       seats: q.seats,
       url: `${SITE_URL}/ctf/qualifier`,
+      password: m.team ? teamPassword(key, m.team.id) : "",
     });
     if (DRY_RUN) {
       console.log(`  would email ${m.name} (${m.team?.name})`);

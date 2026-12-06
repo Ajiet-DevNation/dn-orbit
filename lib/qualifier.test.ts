@@ -6,12 +6,17 @@ import {
   dockingCodeFor,
   flagFor,
   morseFor,
+  passProof,
+  passProofOk,
+  passwordMatches,
   platesFor,
   proposeShortlist,
   qualifierSecret,
   rankTeams,
+  secretCheck,
   signRun,
   type TeamResult,
+  teamPassword,
   terminalFor,
   verifyRun,
   yearGroup,
@@ -176,6 +181,45 @@ describe("docking codes", () => {
       worst = Math.max(worst, tries);
     }
     expect(worst).toBeLessThanOrEqual(MAX_GUESSES);
+  });
+});
+
+describe("team passwords", () => {
+  const pw = teamPassword(KEY, TEAM);
+
+  it("is 3 groups of 4 easy-to-read symbols, stable per team", () => {
+    expect(pw).toMatch(
+      /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/,
+    );
+    expect(teamPassword(KEY, TEAM)).toBe(pw);
+    expect(teamPassword(KEY, OTHER)).not.toBe(pw);
+    expect(teamPassword("q".repeat(40), TEAM)).not.toBe(pw);
+  });
+
+  it("accepts any case, spaces or dashes, only for its own team", () => {
+    expect(passwordMatches(KEY, TEAM, pw)).toBe(true);
+    expect(
+      passwordMatches(KEY, TEAM, ` ${pw.toLowerCase().replace(/-/g, " ")} `),
+    ).toBe(true);
+    expect(passwordMatches(KEY, OTHER, pw)).toBe(false);
+    expect(passwordMatches(KEY, TEAM, "")).toBe(false);
+    expect(passwordMatches(KEY, TEAM, "---")).toBe(false);
+    expect(passwordMatches(KEY, TEAM, pw.slice(0, -1))).toBe(false);
+  });
+
+  it("the device cookie proves the password for one team only", () => {
+    const proof = passProof(KEY, TEAM);
+    expect(passProofOk(KEY, TEAM, proof)).toBe(true);
+    expect(passProofOk(KEY, OTHER, proof)).toBe(false);
+    expect(passProofOk(KEY, TEAM, undefined)).toBe(false);
+    expect(passProofOk(KEY, TEAM, `${proof}x`)).toBe(false);
+    expect(passProofOk(KEY, TEAM, pw)).toBe(false);
+  });
+
+  it("secret check tells secrets apart without showing them", () => {
+    expect(secretCheck(KEY)).toMatch(/^[0-9a-f]{8}$/);
+    expect(secretCheck(KEY)).not.toBe(secretCheck("q".repeat(40)));
+    expect(KEY).not.toContain(secretCheck(KEY));
   });
 });
 

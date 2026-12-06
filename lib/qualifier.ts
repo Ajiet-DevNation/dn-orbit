@@ -214,6 +214,58 @@ export function verifyRun(
   }
 }
 
+// ── Team passwords ───────────────────────────────────────────────────────────
+// The invite email carries the team's password; each device types it once.
+// It keeps a registered team out until its invite arrives (the rehearsal), and
+// one team's password never opens another team's hub.
+
+// No I, O, 0 or 1: nothing to misread in an email. 32 symbols, so x & 31 is fair.
+const PASS_ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/** e.g. "K7QF-X3TM-9WRA": 60 bits, stable for the team. */
+export function teamPassword(key: string, teamId: string): string {
+  const s = Array.from(
+    hmac(key, `pass|${teamId}`).subarray(0, 12),
+    (b) => PASS_ABC[b & 31],
+  ).join("");
+  return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`;
+}
+
+const squash = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** Case, spaces and dashes don't matter. Constant time. */
+export function passwordMatches(
+  key: string,
+  teamId: string,
+  typed: string,
+): boolean {
+  const t = squash(typed);
+  return (
+    t.length > 0 &&
+    timingSafeEqual(digest(squash(teamPassword(key, teamId))), digest(t))
+  );
+}
+
+/** The cookie value that says "this device gave the team password". */
+export const passProof = (key: string, teamId: string) =>
+  hmac(key, `gate|${teamId}`).toString("base64url");
+
+export function passProofOk(
+  key: string,
+  teamId: string,
+  value: string | undefined,
+): boolean {
+  if (!value) return false;
+  const want = Buffer.from(passProof(key, teamId));
+  const got = Buffer.from(value);
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+/** A short fingerprint of the secret, safe to show: the invite script and the
+ *  admin panel print it, so a different local secret is caught before mail. */
+export const secretCheck = (key: string) =>
+  createHash("sha256").update(`check|${key}`).digest("hex").slice(0, 8);
+
 // ── Scores and ranking ───────────────────────────────────────────────────────
 
 export interface TeamResult {

@@ -10,6 +10,7 @@ describe("qualifier mails", () => {
     eventLabel: "DEC 11, 2026 · 11:00 AM · Room 426",
     seats: 12,
     url: "https://www.devnation.club/ctf/qualifier",
+    password: "K7QF-X3TM-9WRA",
   });
 
   it("invites with the link, the window, the seats and the event date", () => {
@@ -19,6 +20,7 @@ describe("qualifier mails", () => {
       expect(s).toContain("10 Dec, 11:59 pm IST");
       expect(s).toContain("12 launch slots");
       expect(s).toContain("DEC 11, 2026");
+      expect(s).toContain("K7QF-X3TM-9WRA");
     }
   });
 

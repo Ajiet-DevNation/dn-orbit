@@ -30,6 +30,8 @@ export function qualifierInviteMail(i: {
   eventLabel: string;
   seats: number;
   url: string;
+  /** The team's password (lib/qualifier.ts teamPassword). */
+  password: string;
 }): Mail {
   const subject = `Pre-Flight Clearance is open: ${i.eventTitle} qualifier`;
   const lines = [
@@ -39,9 +41,13 @@ export function qualifierInviteMail(i: {
     `Heads-up: the event itself is on ${i.eventLabel}.`,
     "Open the link on the device you registered with. On another device, the page lets you email yourself a play link.",
   ];
+  const passNote =
+    "Each device asks for your team password once. Share it only with your teammates: it is made for your team and works for no one else.";
   const text = [
     `Hi ${i.name},`,
     ...lines,
+    `Team password: ${i.password}`,
+    passNote,
     i.url,
     "Good luck, Mission Control.",
     "— Team DevNation",
@@ -53,6 +59,9 @@ export function qualifierInviteMail(i: {
 ${mailLabel("PRE-FLIGHT CLEARANCE")}
 <h1 style="margin:0 0 16px;font-size:22px;line-height:1.35;color:${C.white};font-weight:bold">Hi ${escapeHtml(i.name)}, the qualifier is open.</h1>
 ${paragraphs(lines)}
+${mailLabel("TEAM PASSWORD")}
+<p style="margin:0 0 12px;font-family:monospace;font-size:22px;letter-spacing:3px;color:${C.white};font-weight:bold">${escapeHtml(i.password)}</p>
+${paragraphs([passNote])}
 </td></tr>
 ${mailButton(i.url, "ENTER THE QUALIFIER")}
 <tr><td style="padding:0 28px 24px"><p style="margin:0;font-size:12px;line-height:1.6;color:${C.muted}">Good luck, Mission Control.</p></td></tr>`,

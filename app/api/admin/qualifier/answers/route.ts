@@ -6,6 +6,8 @@ import {
   morseFor,
   platesFor,
   qualifierSecret,
+  secretCheck,
+  teamPassword,
   terminalFor,
 } from "@/lib/qualifier";
 import { adminTeam } from "@/lib/qualifier-admin";
@@ -30,6 +32,7 @@ export async function GET(req: NextRequest) {
         answer: answerFor(key, teamId, l.n),
       })),
       notes: [
+        `Team password: ${teamPassword(key, teamId)} (secret check ${secretCheck(key)})`,
         "Docking: the colour code changes every run; a win gives the flag above.",
         `Channel 9 says: ${morseFor(key, teamId).text} (sent with dots and dashes swapped)`,
         `Plates: movers in cells ${plates.movers.map(cell).join(", ")}; flickering decoys in ${plates.flickers.map(cell).join(", ")}`,
