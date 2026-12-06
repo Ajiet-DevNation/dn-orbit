@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PixelArrow } from "@/components/ui/PixelIcons";
-import { LOCKS, TOTAL_POINTS, windowState } from "@/lib/qualifier-locks";
+import { LOCKS, TOTAL_POINTS, teamWindowState } from "@/lib/qualifier-locks";
 import { currentPlayer, currentQualifier } from "@/lib/qualifier-player";
 import { boardFor } from "@/lib/qualifier-results";
 import { Countdown } from "./Countdown";
@@ -53,8 +53,9 @@ export default async function QualifierHub({
       </QualifierShell>
     );
 
-  const state = windowState(q);
   const player = await currentPlayer(q.eventId);
+  // A test team sees the window open from now until the real end.
+  const state = teamWindowState(q, !!player?.team?.isTest);
   const locks = LOCKS.filter((l) => q.locks.includes(l.n));
   const windowLabel = `${IST.format(q.startsAt)} to ${IST.format(q.endsAt)} IST`;
   const registerHref = `/events/${q.eventId}/register`;
@@ -129,7 +130,13 @@ export default async function QualifierHub({
           </Chip>
         )}
       </div>
-      {team.size < q.teamConfig.minSize && (
+      {team.isTest && (
+        <p className="border-2 border-[#facc15]/40 bg-[#facc15]/[0.06] p-3 text-xs leading-relaxed text-[#facc15]">
+          TEST TEAM. You can play any time until the real window ends. Other
+          teams don&apos;t see you on the board, and you are never picked.
+        </p>
+      )}
+      {team.size < q.teamConfig.minSize && !team.isTest && (
         <p className="text-xs text-[#facc15]">
           Your team has {team.size} of the {q.teamConfig.minSize} members it
           needs to be picked. You can still play; bring teammates in before
@@ -168,11 +175,14 @@ export default async function QualifierHub({
       {state === "closed" && (
         <Panel>
           <VaultLine>
-            PERIMETER RESEALED. VAULT WILL REVIEW YOUR FILE.
+            {board.announced
+              ? "THE LAUNCH LIST IS OUT. CHECK THE BOARD."
+              : "PERIMETER RESEALED. VAULT WILL REVIEW YOUR FILE."}
           </VaultLine>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            The qualifier is over. Every member of your team gets the result by
-            email.
+            {board.announced
+              ? "The qualifier is over. Shortlisted teams are marked on the board below, and every member of a picked or waitlisted team has an email."
+              : "The qualifier is over. Results come by email."}
           </p>
         </Panel>
       )}

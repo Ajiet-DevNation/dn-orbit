@@ -21,6 +21,9 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** Style the confirm action as destructive (red). Defaults to true. */
   danger?: boolean;
+  /** A word the user must type before confirming, for sends that can't be
+   *  undone. */
+  typeToConfirm?: string;
 }
 
 function PixelConfirmDialog({
@@ -29,9 +32,13 @@ function PixelConfirmDialog({
   confirmLabel = "CONFIRM",
   cancelLabel = "CANCEL",
   danger = true,
+  typeToConfirm,
   onConfirm,
   onCancel,
 }: ConfirmOptions & { onConfirm: () => void; onCancel: () => void }) {
+  const [typed, setTyped] = useState("");
+  const blocked =
+    !!typeToConfirm && typed.trim().toUpperCase() !== typeToConfirm;
   return (
     <PixelModal
       open
@@ -61,6 +68,7 @@ function PixelConfirmDialog({
                 : "flex-1 text-[10px]"
             }
             onClick={onConfirm}
+            disabled={blocked}
           >
             {confirmLabel}
           </Button>
@@ -70,6 +78,18 @@ function PixelConfirmDialog({
       <p className="font-mono text-sm leading-relaxed text-zinc-300">
         {message}
       </p>
+      {typeToConfirm && (
+        <label className="mt-4 flex flex-col gap-2 font-mono text-xs text-zinc-400">
+          Type {typeToConfirm} to confirm
+          <input
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            className="border-2 border-white/20 bg-black px-3 py-2 text-base uppercase text-white outline-none focus:border-brand sm:text-sm"
+          />
+        </label>
+      )}
     </PixelModal>
   );
 }

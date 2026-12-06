@@ -6,7 +6,7 @@ import {
   hintCost,
   type LockNo,
   lockBySlug,
-  windowState,
+  teamWindowState,
 } from "@/lib/qualifier-locks";
 import { MORSE_CHART } from "@/lib/qualifier-morse";
 import { MAX_TICK, MOON_NAMES } from "@/lib/qualifier-orrery";
@@ -90,9 +90,10 @@ export default async function LockPage({
   if (!lock) notFound();
   const q = await currentQualifier();
   if (!q || !lockLive(q, lock.n)) notFound();
-  if (windowState(q) !== "open") redirect("/ctf/qualifier");
   const player = await currentPlayer(q.eventId);
   if (!player?.team || !player.unlocked) redirect("/ctf/qualifier");
+  if (teamWindowState(q, player.team.isTest) !== "open")
+    redirect("/ctf/qualifier");
   const teamId = player.team.id;
 
   const [solve, hint] = await Promise.all([

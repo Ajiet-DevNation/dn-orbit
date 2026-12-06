@@ -357,6 +357,10 @@ model EventTeam {
   /// takes no new members.
   decision   TeamDecision?
   decidedAt  DateTime?     @map("decided_at")
+  /// A club test team for the qualifier: plays any time before the window
+  /// ends, hidden from the public board, never shortlisted or emailed by the
+  /// real sends.
+  isTest     Boolean       @default(false) @map("is_test")
   createdAt  DateTime      @default(now()) @map("created_at")
 
   event           Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)

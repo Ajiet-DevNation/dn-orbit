@@ -146,7 +146,13 @@ export function HubClient({
       </Panel>
 
       <Panel
-        label={board.frozen ? "BOARD · FROZEN" : "LIVE BOARD"}
+        label={
+          board.announced
+            ? "FINAL BOARD"
+            : board.frozen
+              ? "BOARD · FROZEN"
+              : "LIVE BOARD"
+        }
         className="lg:col-start-2 lg:row-start-2"
       >
         {board.frozen && (
@@ -179,9 +185,16 @@ export function HubClient({
                       <td className="py-2 pr-2 tabular-nums">
                         {unranked ? "–" : r.rank}
                       </td>
-                      <td className="max-w-[9rem] truncate py-2 pr-2">
-                        {r.name}
-                        {r.you && " (you)"}
+                      <td className="max-w-[9rem] py-2 pr-2">
+                        <span className="block truncate">
+                          {r.name}
+                          {r.you && " (you)"}
+                        </span>
+                        {r.picked && (
+                          <span className="retro mt-1 inline-block border border-brand px-1 py-0.5 text-[7px] text-brand-light">
+                            PICKED
+                          </span>
+                        )}
                       </td>
                       <td className="py-2 pr-2 text-right tabular-nums">
                         {r.locks}

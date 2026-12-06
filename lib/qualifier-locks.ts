@@ -89,6 +89,17 @@ export function windowState(
   return now < q.endsAt ? "open" : "closed";
 }
 
+/** The window a team sees: a test team plays any time before the end. */
+export function teamWindowState(
+  q: { startsAt: Date; endsAt: Date },
+  isTest: boolean,
+  now: Date = new Date(),
+): WindowState {
+  return isTest
+    ? windowState({ ...q, startsAt: now }, now)
+    : windowState(q, now);
+}
+
 export function freezesAt(q: { endsAt: Date }): Date {
   return new Date(q.endsAt.getTime() - FREEZE_MS);
 }
