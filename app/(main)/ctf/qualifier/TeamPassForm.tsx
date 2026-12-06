@@ -40,7 +40,8 @@ export function TeamPassForm() {
         className="text-xs leading-relaxed text-muted-foreground"
       >
         Your team password is in the invite email, for example K7QF-X3TM-9WRA.
-        Each device asks for it once.
+        Each device asks for it once. Lost it? A teammate has the same one, or
+        ask the DevNation team.
       </label>
       <Input
         id="team-pass"

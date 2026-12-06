@@ -22,6 +22,8 @@ import { qualifierInviteMail } from "../lib/qualifier-mail";
 import { mailAllowed } from "../lib/rate-limit-db";
 
 const DRY_RUN = process.argv.includes("--dry-run");
+// Invites before team passwords carried none: they don't count as sent.
+const ACTION = "qualifier.invite.pass";
 // Gentle on Gmail: one email at a time, with a pause.
 const PAUSE_MS = 1_000;
 
@@ -69,6 +71,8 @@ async function main() {
   ]
     .filter(Boolean)
     .join(" · ");
+  const windowLabel = `${IST.format(q.startsAt)} to ${IST.format(q.endsAt)} IST`;
+  console.log(`Window in the mail: ${windowLabel}`);
   let sent = 0;
   let skipped = 0;
   let failed = 0;
@@ -77,22 +81,23 @@ async function main() {
       name: m.name,
       teamName: m.team?.name ?? "",
       eventTitle: q.event.title,
-      windowLabel: `${IST.format(q.startsAt)} to ${IST.format(q.endsAt)} IST`,
+      windowLabel,
       eventLabel,
       seats: q.seats,
       url: `${SITE_URL}/ctf/qualifier`,
       password: m.team ? teamPassword(key, m.team.id) : "",
     });
-    if (DRY_RUN) {
-      console.log(`  would email ${m.name} (${m.team?.name})`);
-      continue;
-    }
     // Once per registration: a successful send leaves an audit row.
     const already = await db.auditLog.count({
-      where: { action: "qualifier.invite", summary: { contains: m.id } },
+      where: { action: ACTION, summary: { contains: m.id } },
     });
     if (already) {
+      if (DRY_RUN) console.log(`  already invited ${m.name} (${m.team?.name})`);
       skipped++;
+      continue;
+    }
+    if (DRY_RUN) {
+      console.log(`  would email ${m.name} (${m.team?.name})`);
       continue;
     }
     if (!(await mailAllowed(m.email)).ok) {
@@ -104,7 +109,7 @@ async function main() {
       sent++;
       await db.auditLog.create({
         data: {
-          action: "qualifier.invite",
+          action: ACTION,
           summary: `Qualifier invite sent to registration ${m.id}`,
           actorName: "scripts/emailQualifierInvite.ts",
         },
