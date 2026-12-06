@@ -89,15 +89,32 @@ export function windowState(
   return now < q.endsAt ? "open" : "closed";
 }
 
-/** The window a team sees: a test team plays any time before the end. */
+export interface QualifierWindows {
+  startsAt: Date;
+  endsAt: Date;
+  /** Test teams' own window; unset, they play any time before `endsAt`. */
+  testStartsAt?: Date | null;
+  testEndsAt?: Date | null;
+}
+
+/** The window a team plays in. A null start: any time before the end. */
+export function teamWindow(
+  q: QualifierWindows,
+  isTest: boolean,
+): { startsAt: Date | null; endsAt: Date } {
+  if (!isTest) return q;
+  if (q.testStartsAt && q.testEndsAt)
+    return { startsAt: q.testStartsAt, endsAt: q.testEndsAt };
+  return { startsAt: null, endsAt: q.endsAt };
+}
+
 export function teamWindowState(
-  q: { startsAt: Date; endsAt: Date },
+  q: QualifierWindows,
   isTest: boolean,
   now: Date = new Date(),
 ): WindowState {
-  return isTest
-    ? windowState({ ...q, startsAt: now }, now)
-    : windowState(q, now);
+  const w = teamWindow(q, isTest);
+  return windowState({ startsAt: w.startsAt ?? now, endsAt: w.endsAt }, now);
 }
 
 export function freezesAt(q: { endsAt: Date }): Date {

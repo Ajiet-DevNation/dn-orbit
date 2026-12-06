@@ -6,6 +6,7 @@ import {
   hintCost,
   type LockNo,
   lockBySlug,
+  teamWindow,
   teamWindowState,
 } from "@/lib/qualifier-locks";
 import { MORSE_CHART } from "@/lib/qualifier-morse";
@@ -118,7 +119,10 @@ export default async function LockPage({
           <span className="retro text-[10px] text-white">
             {lock.points} PTS · CREW {player.team.name}
           </span>
-          <Countdown to={q.endsAt.toISOString()} label="CLOSES IN" />
+          <Countdown
+            to={teamWindow(q, player.team.isTest).endsAt.toISOString()}
+            label="CLOSES IN"
+          />
         </div>
       }
       back={{ href: "/ctf/qualifier", label: "BACK TO THE LOCKS" }}

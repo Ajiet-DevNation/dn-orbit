@@ -25,7 +25,12 @@ export async function POST(req: NextRequest) {
   if (!limit.ok) return tooManyRequests(limit);
 
   const q = await currentQualifier();
-  if (!q || windowState(q) === "closed")
+  const now = new Date();
+  // Open while either window is: a test team rehearses after the real end.
+  if (
+    !q ||
+    (windowState(q, now) === "closed" && !(q.testEndsAt && now < q.testEndsAt))
+  )
     return NextResponse.json(
       { error: "The qualifier isn't running" },
       { status: 404 },

@@ -380,13 +380,17 @@ model EventTeam {
 
 /// When the qualifier runs. Written by scripts/setupQualifier.ts.
 model Qualifier {
-  eventId  String   @id @map("event_id")
-  startsAt DateTime @map("starts_at")
-  endsAt   DateTime @map("ends_at")
+  eventId      String    @id @map("event_id")
+  startsAt     DateTime  @map("starts_at")
+  endsAt       DateTime  @map("ends_at")
   /// Teams picked from the ranking.
-  seats    Int      @default(12)
+  seats        Int       @default(12)
   /// Locks that are live; a lock not ready in time is left out.
-  locks    Int[]    @default([1, 2, 3, 4, 5])
+  locks        Int[]     @default([1, 2, 3, 4, 5])
+  /// Test teams' own window (a rehearsal). Unset: they play any time before
+  /// the real end.
+  testStartsAt DateTime? @map("test_starts_at")
+  testEndsAt   DateTime? @map("test_ends_at")
 
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 

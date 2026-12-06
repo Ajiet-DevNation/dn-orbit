@@ -41,6 +41,7 @@ import {
   mulberry32,
   normalizeAnswer,
   TOTAL_POINTS,
+  teamWindow,
   teamWindowState,
   windowState,
 } from "./qualifier-locks";
@@ -620,6 +621,24 @@ describe("test team window", () => {
     const late = new Date("2026-12-10T00:00:00Z");
     expect(teamWindowState(q, true, late)).toBe("closed");
     expect(teamWindowState(q, false, late)).toBe("closed");
+  });
+
+  it("keeps a test team to its own rehearsal window when one is set", () => {
+    const t = {
+      ...q,
+      testStartsAt: new Date("2026-12-06T13:30:00Z"),
+      testEndsAt: new Date("2026-12-06T15:30:00Z"),
+    };
+    const at = (iso: string) => new Date(iso);
+    expect(teamWindowState(t, true, at("2026-12-06T13:00:00Z"))).toBe("before");
+    expect(teamWindowState(t, true, at("2026-12-06T14:00:00Z"))).toBe("open");
+    expect(teamWindowState(t, true, at("2026-12-06T16:00:00Z"))).toBe("closed");
+    // Real teams never see it.
+    expect(teamWindowState(t, false, at("2026-12-06T14:00:00Z"))).toBe(
+      "before",
+    );
+    expect(teamWindow(t, true).endsAt).toEqual(t.testEndsAt);
+    expect(teamWindow(q, true).startsAt).toBeNull();
   });
 });
 

@@ -226,6 +226,8 @@ export default async function AdminEventRosterPage({
             startsAt: qualifier.startsAt.toISOString(),
             endsAt: qualifier.endsAt.toISOString(),
             locks: qualifier.locks,
+            testStartsAt: qualifier.testStartsAt?.toISOString() ?? null,
+            testEndsAt: qualifier.testEndsAt?.toISOString() ?? null,
           }}
           invites={invites}
           state={windowState(qualifier)}

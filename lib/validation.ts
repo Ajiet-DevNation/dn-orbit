@@ -375,6 +375,25 @@ export const qualifierWindowSchema = z
     path: ["endsAt"],
   });
 
+export const qualifierTestWindowSchema = z
+  .object({
+    eventId: eventIdField,
+    // Both null: test teams play any time before the real end.
+    startsAt: z.iso.datetime({ offset: true }).nullable(),
+    endsAt: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .refine((w) => (w.startsAt == null) === (w.endsAt == null), {
+    message: "Set both times, or clear both",
+    path: ["endsAt"],
+  })
+  .refine(
+    (w) =>
+      w.startsAt == null ||
+      w.endsAt == null ||
+      new Date(w.endsAt) > new Date(w.startsAt),
+    { message: "The end must be after the start", path: ["endsAt"] },
+  );
+
 export const qualifierGrantSchema = z.object({
   teamId: z.string().min(1).max(100),
   lock: qualifierLock,

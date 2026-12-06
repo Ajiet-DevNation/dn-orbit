@@ -63,6 +63,15 @@ async function post(url: string, body: unknown, method = "POST") {
 
 type SendResult = { sent: number; failed: number; remaining: number };
 
+type Windows = {
+  startsAt: string;
+  endsAt: string;
+  locks: number[];
+  /** Test teams' own window; null: any time before the real end. */
+  testStartsAt: string | null;
+  testEndsAt: string | null;
+};
+
 /** Qualifier controls and results on the roster: the window, invites and
  *  results (each with a test send to test teams), the ranking per year group
  *  with the proposed shortlist, and each team's answers. Admins only. */
@@ -78,7 +87,7 @@ export function QualifierPanel({
   eventId: string;
   rows: QualifierRow[];
   seats: number;
-  window: { startsAt: string; endsAt: string; locks: number[] };
+  window: Windows;
   /** Real team members, and how many have their invite. */
   invites: { total: number; sent: number };
   windowLabel: string;
@@ -228,12 +237,19 @@ export function QualifierPanel({
         )}
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <WindowCard
           eventId={eventId}
           seats={seats}
           window={w}
           state={state}
+          disabled={!!busy}
+          confirm={confirm}
+          run={run}
+        />
+        <TestWindowCard
+          eventId={eventId}
+          window={w}
           disabled={!!busy}
           confirm={confirm}
           run={run}
@@ -425,7 +441,7 @@ function WindowCard({
 }: {
   eventId: string;
   seats: number;
-  window: { startsAt: string; endsAt: string; locks: number[] };
+  window: Windows;
   state: "before" | "open" | "closed";
   disabled: boolean;
   confirm: ReturnType<typeof useConfirm>["confirm"];
@@ -462,8 +478,8 @@ function WindowCard({
 
   return (
     <Card
-      title="WINDOW (IST)"
-      note="When real teams can play. Test teams can play any time before the end."
+      title="REAL WINDOW (IST)"
+      note="When real teams can play. The invite email states it."
     >
       <div className="grid w-full gap-2 font-mono text-[11px] text-zinc-400">
         <label className="flex flex-col gap-1">
@@ -530,6 +546,106 @@ function WindowCard({
   );
 }
 
+function TestWindowCard({
+  eventId,
+  window: w,
+  disabled,
+  confirm,
+  run,
+}: {
+  eventId: string;
+  window: Windows;
+  disabled: boolean;
+  confirm: ReturnType<typeof useConfirm>["confirm"];
+  run: (label: string, job: () => Promise<void>) => Promise<void>;
+}) {
+  const [start, setStart] = useState(() =>
+    w.testStartsAt ? toIstInput(w.testStartsAt) : "",
+  );
+  const [end, setEnd] = useState(() =>
+    w.testEndsAt ? toIstInput(w.testEndsAt) : "",
+  );
+  const set = w.testStartsAt != null;
+
+  const save = async (clear: boolean) => {
+    const ok = await confirm({
+      title: clear ? "CLEAR THE TEST WINDOW?" : "SET THE TEST WINDOW?",
+      message: clear
+        ? "Test teams can then play any time before the real window ends."
+        : `Test teams can play only from ${start.replace("T", " ")} to ${end.replace("T", " ")} IST. Real teams are not affected.`,
+      confirmLabel: "SAVE",
+      danger: false,
+    });
+    if (!ok) return;
+    await run("SAVING", async () => {
+      await post(
+        "/api/admin/qualifier/test-window",
+        {
+          eventId,
+          startsAt: clear ? null : fromIstInput(start),
+          endsAt: clear ? null : fromIstInput(end),
+        },
+        "PUT",
+      );
+      if (clear) {
+        setStart("");
+        setEnd("");
+      }
+      toast.success(clear ? "Test window cleared" : "Test window saved");
+    });
+  };
+
+  return (
+    <Card
+      title="TEST WINDOW (IST)"
+      note={
+        set
+          ? "When test teams can play: a rehearsal. Real teams are not affected."
+          : "Not set: test teams can play any time before the real window ends. Set one to rehearse a real start and close."
+      }
+    >
+      <div className="grid w-full gap-2 font-mono text-[11px] text-zinc-400">
+        <label className="flex flex-col gap-1">
+          OPENS
+          <input
+            type="datetime-local"
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+            className={field}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          CLOSES
+          <input
+            type="datetime-local"
+            value={end}
+            onChange={(e) => setEnd(e.target.value)}
+            className={field}
+          />
+        </label>
+      </div>
+      <button
+        type="button"
+        onClick={() => save(false)}
+        disabled={disabled || !start || !end}
+        className={testBtn}
+      >
+        SAVE TEST WINDOW
+      </button>
+      {set && (
+        <button
+          type="button"
+          onClick={() => save(true)}
+          disabled={disabled}
+          className={testBtn}
+        >
+          CLEAR
+        </button>
+      )}
+    </Card>
+  );
+}
+
 type Answers = {
   answers: { lock: number; title: string; answer: string }[];
   notes: string[];
@@ -546,12 +662,13 @@ function AnswersModal({
 }) {
   const { confirm, dialog } = useConfirm();
   const [data, setData] = useState<Answers | null>(null);
-  const [granted, setGranted] = useState<number[]>([]);
+  // Grants and take-backs made in this dialog, until the page refreshes.
+  const [changed, setChanged] = useState<Record<number, boolean>>({});
   const teamId = row?.teamId;
 
   useEffect(() => {
     setData(null);
-    setGranted([]);
+    setChanged({});
     if (!teamId) return;
     let live = true;
     fetch(`/api/admin/qualifier/answers?teamId=${encodeURIComponent(teamId)}`)
@@ -573,18 +690,34 @@ function AnswersModal({
       confirmLabel: "GRANT",
     });
     if (!ok) return;
-    const res = await fetch("/api/admin/qualifier/grant", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ teamId: row.teamId, lock }),
+    await change(lock, true);
+  };
+
+  const takeBack = async (lock: number, title: string) => {
+    if (!row) return;
+    const ok = await confirm({
+      title: "TAKE LOCK BACK?",
+      message: `Remove lock ${lock} (${title}) from "${row.name}"? Its points go at once, whether it was captured or granted. The team can capture it again. It's logged.`,
+      confirmLabel: "TAKE BACK",
     });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      toast.error(body.error ?? "Couldn't grant");
+    if (!ok) return;
+    await change(lock, false);
+  };
+
+  const change = async (lock: number, give: boolean) => {
+    if (!row) return;
+    try {
+      await post(
+        "/api/admin/qualifier/grant",
+        { teamId: row.teamId, lock },
+        give ? "POST" : "DELETE",
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't save");
       return;
     }
-    setGranted((g) => [...g, lock]);
-    toast.success("Lock granted");
+    setChanged((c) => ({ ...c, [lock]: give }));
+    toast.success(give ? "Lock granted" : "Lock taken back");
     onGranted();
   };
 
@@ -600,7 +733,7 @@ function AnswersModal({
       <div className="space-y-4 font-mono text-xs">
         {data?.answers.map((a) => {
           const solved =
-            row?.solved.includes(a.lock) || granted.includes(a.lock);
+            changed[a.lock] ?? row?.solved.includes(a.lock) ?? false;
           return (
             <div
               key={a.lock}
@@ -613,8 +746,17 @@ function AnswersModal({
                 <span className="select-all text-white">{a.answer}</span>
               </span>
               {solved ? (
-                <span className="retro text-[8px] text-brand-light">
-                  CAPTURED
+                <span className="flex items-center gap-3">
+                  <span className="retro text-[8px] text-brand-light">
+                    CAPTURED
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => takeBack(a.lock, a.title)}
+                    className={`${btn} border-white/15 text-white/60 hover:border-red-500/60 hover:text-red-400`}
+                  >
+                    TAKE BACK
+                  </button>
                 </span>
               ) : (
                 <button

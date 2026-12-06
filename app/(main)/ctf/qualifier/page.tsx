@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PixelArrow } from "@/components/ui/PixelIcons";
-import { LOCKS, TOTAL_POINTS, teamWindowState } from "@/lib/qualifier-locks";
+import {
+  LOCKS,
+  TOTAL_POINTS,
+  teamWindow,
+  teamWindowState,
+} from "@/lib/qualifier-locks";
 import { currentPlayer, currentQualifier } from "@/lib/qualifier-player";
 import { boardFor } from "@/lib/qualifier-results";
 import { Countdown } from "./Countdown";
@@ -55,7 +60,10 @@ export default async function QualifierHub({
 
   const player = await currentPlayer(q.eventId);
   // A test team sees the window open from now until the real end.
-  const state = teamWindowState(q, !!player?.team?.isTest);
+  const isTest = !!player?.team?.isTest;
+  const state = teamWindowState(q, isTest);
+  // The countdowns follow the team's own window.
+  const win = teamWindow(q, isTest);
   const locks = LOCKS.filter((l) => q.locks.includes(l.n));
   const windowLabel = `${IST.format(q.startsAt)} to ${IST.format(q.endsAt)} IST`;
   const registerHref = `/events/${q.eventId}/register`;
@@ -121,19 +129,25 @@ export default async function QualifierHub({
         </Chip>
         {state === "before" && (
           <Chip>
-            <Countdown to={q.startsAt.toISOString()} label="OPENS IN" />
+            <Countdown
+              to={(win.startsAt ?? q.startsAt).toISOString()}
+              label="OPENS IN"
+            />
           </Chip>
         )}
         {state === "open" && (
           <Chip>
-            <Countdown to={q.endsAt.toISOString()} label="CLOSES IN" />
+            <Countdown to={win.endsAt.toISOString()} label="CLOSES IN" />
           </Chip>
         )}
       </div>
       {team.isTest && (
         <p className="border-2 border-[#facc15]/40 bg-[#facc15]/[0.06] p-3 text-xs leading-relaxed text-[#facc15]">
-          TEST TEAM. You can play any time until the real window ends. Other
-          teams don&apos;t see you on the board, and you are never picked.
+          TEST TEAM.{" "}
+          {win.startsAt
+            ? `Your test window is ${IST.format(win.startsAt)} to ${IST.format(win.endsAt)} IST.`
+            : "You can play any time until the real window ends."}{" "}
+          Other teams don&apos;t see you on the board, and you are never picked.
         </p>
       )}
       {team.size < q.teamConfig.minSize && !team.isTest && (

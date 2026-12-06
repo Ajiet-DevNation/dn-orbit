@@ -23,6 +23,8 @@ export interface QualifierInfo {
   seats: number;
   locks: number[];
   teamConfig: TeamConfig;
+  testStartsAt: Date | null;
+  testEndsAt: Date | null;
 }
 
 /** The live qualifier (one at a time), or null when none is set up or its
@@ -52,6 +54,8 @@ export async function currentQualifier(): Promise<QualifierInfo | null> {
     seats: q.seats,
     locks: q.locks,
     teamConfig,
+    testStartsAt: q.testStartsAt,
+    testEndsAt: q.testEndsAt,
   };
 }
 
@@ -138,9 +142,6 @@ export async function playContext(
 ): Promise<{ ok: true; ctx: PlayContext } | { ok: false; res: Response }> {
   const q = await currentQualifier();
   if (!q) return { ok: false, res: refuse(404, "No qualifier is running") };
-  // Nobody plays after the end, so that answer needs no player lookup.
-  if (q.endsAt <= new Date() && !opts.allowClosed)
-    return { ok: false, res: refuse(403, "The qualifier is over") };
   const player = await currentPlayer(q.eventId);
   if (!player)
     return {
@@ -149,7 +150,7 @@ export async function playContext(
     };
   if (!player.team)
     return { ok: false, res: refuse(403, "You're not in a team") };
-  // A test team's window is open from now until the real end.
+  // A test team plays in its own window (lib/qualifier-locks.ts teamWindow).
   const state = teamWindowState(q, player.team.isTest);
   if (state === "before")
     return { ok: false, res: refuse(403, "The qualifier hasn't started") };
