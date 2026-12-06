@@ -29,15 +29,6 @@ const MAX_ROSTER_ROWS = 300;
 // popup opens if an event ever outgrows it.
 const MAX_TEAM_ROSTER_ROWS = 3000;
 
-// Qualifier windows are real instants; show them on the club's clock.
-const IST = new Intl.DateTimeFormat("en-IN", {
-  timeZone: "Asia/Kolkata",
-  day: "numeric",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-});
-
 const CARD_FIELD_LABEL = /\b(phone|mobile|branch|department|year)\b/i;
 // The answer teams are balanced on when shortlisting (CTF 2.0: year of study).
 const YEAR_FIELD_LABEL = /\byear\b/i;
@@ -78,7 +69,7 @@ export default async function AdminEventRosterPage({
   const yearField = teamConfig
     ? schema.find((f) => YEAR_FIELD_LABEL.test(f.label))
     : undefined;
-  const [roster, withoutTeam, unsent] = await Promise.all([
+  const [roster, withoutTeam, unsent, qualifier] = await Promise.all([
     db.registration.findMany({
       where: { eventId: id },
       orderBy: { registeredAt: "asc" },
@@ -101,6 +92,8 @@ export default async function AdminEventRosterPage({
           _count: { _all: true },
         })
       : [],
+    // The online qualifier, if this event has one.
+    teamConfig ? db.qualifier.findUnique({ where: { eventId: id } }) : null,
   ]);
   const unsentByTeam = new Map(unsent.map((u) => [u.teamId, u._count._all]));
   const yearsByTeam = new Map<string, unknown[]>();
@@ -150,14 +143,17 @@ export default async function AdminEventRosterPage({
     .map((f) => ({ id: f.id, label: f.label }));
 
   // The online qualifier's ranking and proposed shortlist (lib/qualifier.ts).
-  const qualifier =
-    teamConfig && canAccessAdmin(session?.user?.role)
-      ? await db.qualifier.findUnique({ where: { eventId: id } })
-      : null;
   let qualifierRows: QualifierRow[] = [];
   let invites = { total: 0, sent: 0 };
   if (qualifier && teamConfig) {
-    const loaded = await loadResults(id, { years: true });
+    const [loaded, members, done] = await Promise.all([
+      loadResults(id, event.formSchema),
+      db.registration.findMany({
+        where: { eventId: id, team: { isTest: false } },
+        select: { id: true },
+      }),
+      invitedIds(),
+    ]);
     // Test teams are ranked apart: they never take a real team's place.
     const real = rankTeams(loaded.filter((t) => !t.isTest));
     const tests = rankTeams(loaded.filter((t) => t.isTest));
@@ -166,13 +162,6 @@ export default async function AdminEventRosterPage({
       qualifier.seats,
       teamConfig.minSize,
     );
-    const [members, done] = await Promise.all([
-      db.registration.findMany({
-        where: { eventId: id, team: { isTest: false } },
-        select: { id: true },
-      }),
-      invitedIds(),
-    ]);
     invites = {
       total: members.length,
       sent: members.filter((m) => done.has(m.id)).length,
@@ -231,7 +220,6 @@ export default async function AdminEventRosterPage({
           }}
           invites={invites}
           state={windowState(qualifier)}
-          windowLabel={`${IST.format(qualifier.startsAt)} – ${IST.format(qualifier.endsAt)} IST`}
         />
       )}
       <EventRosterClient

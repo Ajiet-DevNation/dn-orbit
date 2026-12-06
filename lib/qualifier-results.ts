@@ -23,22 +23,14 @@ export interface LoadedTeam extends TeamResult {
   decision: TeamDecision | null;
 }
 
-/** Every team with its captures and hints. `years` loads each member's form
- *  answers, which only the shortlist needs; the board skips it. */
+/** Every team with its captures and hints. Given the event's form, it also
+ *  loads each member's year, which only the shortlist needs; the board skips
+ *  it. The caller already has the form, so no second event read. */
 export async function loadResults(
   eventId: string,
-  opts: { years?: boolean } = {},
+  formSchema?: unknown,
 ): Promise<LoadedTeam[]> {
-  const yearId = opts.years
-    ? yearFieldId(
-        (
-          await db.event.findUnique({
-            where: { id: eventId },
-            select: { formSchema: true },
-          })
-        )?.formSchema,
-      )
-    : null;
+  const yearId = formSchema === undefined ? null : yearFieldId(formSchema);
   const teams = await db.eventTeam.findMany({
     where: { eventId },
     orderBy: { createdAt: "asc" },
