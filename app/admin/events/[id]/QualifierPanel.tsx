@@ -143,7 +143,7 @@ export function QualifierPanel({
   const realInvites = async () => {
     const ok = await confirm({
       title: "SEND REAL INVITES?",
-      message: `Every member of every real team who hasn't had it gets the invite with their team's password: ${left} people. Test teams are skipped. Nobody gets it twice.`,
+      message: `${left} people get the invite with their team's password. The mail says the qualifier is open ${windowLabel}: check that is the real window. Test teams are skipped, and nobody gets it twice.`,
       confirmLabel: "SEND",
       typeToConfirm: "SEND",
     });
@@ -240,7 +240,7 @@ export function QualifierPanel({
         />
         <Card
           title="INVITES"
-          note={`${invites.sent} of ${invites.total} members invited. Each mail has the team's password. Test: ${testMembers} test-team member(s) only.`}
+          note={`${invites.sent} of ${invites.total} members invited. Each mail has the team's password. New members join until registration closes: press again then to invite them. Test: ${testMembers} test-team member(s) only.`}
         >
           <button
             type="button"

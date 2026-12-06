@@ -32,7 +32,7 @@ const RULES = [
   "Any tool is allowed: Google, calculators, online decoders, AI.",
   "Don't attack this website. No lock needs it, and a team that does is out.",
   "Each lock has one hint. It costs 20% of that lock's points.",
-  "Wrong answers cost nothing, up to 10 tries a minute per lock.",
+  "Wrong answers cost nothing, up to 10 tries a minute and 40 an hour per lock.",
   "Hints and tries are shared by your whole team. A hint one member takes costs the team, and every member's tries count toward the same limits.",
   "Ties go to the team that reached its score first.",
 ];
