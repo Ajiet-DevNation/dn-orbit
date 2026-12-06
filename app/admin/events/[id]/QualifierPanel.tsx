@@ -125,7 +125,11 @@ export function QualifierPanel({
     { label: "NO YEAR GIVEN", rows: real.filter((r) => r.group == null) },
   ].filter((g) => g.rows.length > 0);
 
-  const changes = real.filter((r) => r.proposal && r.decision !== r.proposal);
+  // Every real team whose decision differs from the proposal, including an
+  // old decision on a team now outside it: that one is undone, no email.
+  // After the send, exactly the proposed teams hold a decision.
+  const changes = real.filter((r) => r.decision !== r.proposal);
+  const undo = changes.filter((r) => !r.proposal).length;
   const picked = real.filter((r) => r.proposal === "shortlisted").length;
   const waiting = real.filter((r) => r.proposal === "waitlisted").length;
   const testMembers = tests.reduce((s, r) => s + r.size, 0);
@@ -201,7 +205,7 @@ export function QualifierPanel({
   const realResults = async () => {
     const ok = await confirm({
       title: "SEND REAL RESULTS?",
-      message: `${changes.length} team(s) get their decision: ${picked} shortlisted and ${waiting} on the waiting list in total. Every member of those teams is emailed, and the qualifier page shows the picked teams. Other teams get no email.`,
+      message: `${changes.length - undo} team(s) get their decision: ${picked} shortlisted and ${waiting} on the waiting list in total. Every member of those teams is emailed, and the qualifier page shows the picked teams. Other teams get no email.${undo ? ` ${undo} team(s) outside the proposal lose an earlier decision, without an email.` : ""}`,
       confirmLabel: "SEND",
       typeToConfirm: "SEND",
     });

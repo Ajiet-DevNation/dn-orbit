@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { boardingFor, LOCK_HINTS, qualifierSecret } from "@/lib/qualifier";
+import { CLAMPS, COLOURS, MAX_GUESSES } from "@/lib/qualifier-docking";
 import {
   hintCost,
   type LockNo,
@@ -30,6 +31,12 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
+// Codes: CLAMPS different colours out of COLOURS, order matters.
+const DOCKING_CODES = Array.from(
+  { length: CLAMPS },
+  (_, i) => COLOURS.length - i,
+).reduce((a, b) => a * b, 1);
+
 const STORY: Record<
   LockNo,
   { vault: string; story: string[]; device: string; format: string }
@@ -44,10 +51,10 @@ const STORY: Record<
     format: "FLAG · DN{...}",
   },
   2: {
-    vault: "CLAMP CODE SET. 360 POSSIBLE CODES. GOOD LUCK, PILOT.",
+    vault: `CLAMP CODE SET. ${DOCKING_CODES} POSSIBLE CODES. GOOD LUCK, PILOT.`,
     story: [
-      "Pluton's shuttle is at VAULT's docking ring, but the 4 clamps only open for the right code: 4 of the 6 colours, each used once, in the right order.",
-      "After every guess VAULT says how many clamps are LOCKED (right colour, right clamp) and how many are LOOSE (right colour, wrong clamp). You get 8 guesses a run; run out and VAULT picks a new code. Crack it and the flag submits itself.",
+      `Pluton's shuttle is at VAULT's docking ring, but the ${CLAMPS} clamps only open for the right code: ${CLAMPS} of the ${COLOURS.length} colours, each used once, in the right order.`,
+      `After every guess VAULT says how many clamps are LOCKED (right colour, right clamp) and how many are LOOSE (right colour, wrong clamp). You get ${MAX_GUESSES} guesses a run; run out and VAULT picks a new code. Crack it and the flag submits itself.`,
     ],
     device: "CLAMP CONTROL",
     format: "FLAG · DN{...}",

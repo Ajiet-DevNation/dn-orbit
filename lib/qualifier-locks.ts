@@ -31,7 +31,7 @@ export const LOCKS: readonly LockMeta[] = [
     title: "DOCKING CODES",
     points: 150,
     answer: "flag",
-    teaser: "Crack VAULT's 4-colour clamp code in 8 guesses.",
+    teaser: "Crack VAULT's colour clamp code before your guesses run out.",
   },
   {
     n: 3,

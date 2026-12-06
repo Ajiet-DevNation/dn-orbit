@@ -6,7 +6,6 @@ import {
   FREEZE_MS,
   HINT_SHARE,
   LOCKS,
-  TOTAL_POINTS,
   TRIES_PER_HOUR,
   TRIES_PER_MINUTE,
   teamWindow,
@@ -185,7 +184,9 @@ export default async function QualifierHub({
         <Panel label="RULES">
           <Rules list={list} />
         </Panel>
-        <Panel label={`THE LOCKS · ${TOTAL_POINTS} PTS`}>
+        <Panel
+          label={`THE LOCKS · ${locks.reduce((s, l) => s + l.points, 0)} PTS`}
+        >
           {locks.map((l) => (
             <p key={l.n} className="retro text-[10px] text-white/80">
               {String(l.n).padStart(2, "0")} · {l.title} · {l.points} PTS
