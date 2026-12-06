@@ -100,7 +100,7 @@ export function HubClient({
                     {l.teaser}
                   </span>
                   <span className="flex flex-wrap gap-2">
-                    <Tag>{l.answer === "flag" ? "FLAG" : "WORD"}</Tag>
+                    <Tag>{l.answer.toUpperCase()}</Tag>
                     {hinted && <Tag tone="hint">HINT TAKEN</Tag>}
                   </span>
                 </span>

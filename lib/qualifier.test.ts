@@ -3,13 +3,14 @@ import {
   answerFor,
   answerMatches,
   asOf,
+  boardingFor,
   dockingCodeFor,
   flagFor,
   morseFor,
+  orreryFor,
   passProof,
   passProofOk,
   passwordMatches,
-  platesFor,
   proposeShortlist,
   qualifierSecret,
   rankTeams,
@@ -21,6 +22,16 @@ import {
   verifyRun,
   yearGroup,
 } from "./qualifier";
+import {
+  BARCODE_H,
+  barcodeBits,
+  barcodePixels,
+  barcodeWidth,
+  KEY_LENGTH,
+  makeBoarding,
+  sayable,
+  vigenere,
+} from "./qualifier-boarding";
 import { CLAMPS, isGuess, MAX_GUESSES, scoreGuess } from "./qualifier-docking";
 import {
   freezesAt,
@@ -40,13 +51,13 @@ import {
   toMorse,
 } from "./qualifier-morse";
 import {
-  codeWord,
-  encodePng,
-  GRID_COLS,
-  PLATE_H,
-  PLATE_W,
-  platePixels,
-} from "./qualifier-plates";
+  firstAlignment,
+  MAX_TICK,
+  moonSlot,
+  ORRERY_SIZE,
+  orreryPixels,
+} from "./qualifier-orrery";
+import { encodePng } from "./qualifier-png";
 import {
   caesar,
   isUnlockAttempt,
@@ -281,82 +292,134 @@ describe("morse", () => {
   });
 });
 
-describe("plates", () => {
-  it("hides six movers whose cells spell the word, left to right", () => {
-    for (const id of [TEAM, OTHER, "a", "b", "c"]) {
-      const p = platesFor(KEY, id);
-      expect(p.word).toMatch(/^([BDFGHJKLMNPRSTVZ][AEIOU]){3}$/);
-      expect(p.movers).toHaveLength(6);
-      const cols = p.movers.map((m) => m.col);
-      expect([...cols].sort((a, b) => a - b)).toEqual(cols);
-      expect(new Set(cols).size).toBe(6);
-      expect(
-        p.movers.map((m) => p.letters[m.row * GRID_COLS + m.col]).join(""),
-      ).toBe(p.word);
-      for (const m of p.movers) {
-        const d = Math.hypot(m.a.x - m.b.x, m.a.y - m.b.y);
-        expect(d).toBeGreaterThanOrEqual(7);
-        expect(d).toBeLessThanOrEqual(12);
-      }
-    }
+describe("boarding pass", () => {
+  const SAYABLE = /^([BDFGHJKLMNPRSTVZ][AEIOU])*[BDFGHJKLMNPRSTVZ]?$/;
+
+  it("undoes its own Vigenère", () => {
+    expect(vigenere("ATTACKATDAWN", "LEMON")).toBe("LXFOPVEFRNHR");
+    expect(vigenere("LXFOPVEFRNHR", "LEMON", -1)).toBe("ATTACKATDAWN");
   });
 
-  it("adds flickering decoys that never move or share a mover's cell", () => {
+  it("scrambles the code with a sayable key; the flag is the plain code", () => {
     for (const id of [TEAM, OTHER, "a", "b", "c"]) {
-      const p = platesFor(KEY, id);
-      expect(p.flickers).toHaveLength(5);
-      const cells = new Set(
-        [...p.movers, ...p.flickers].map((c) => c.row * GRID_COLS + c.col),
+      const b = boardingFor(KEY, id);
+      expect(b.key).toHaveLength(KEY_LENGTH);
+      expect(b.key).toMatch(SAYABLE);
+      expect(b.plain).toMatch(/^[A-Z]{12}$/);
+      expect(b.scrambled).not.toBe(b.plain);
+      expect(vigenere(b.scrambled, b.key, -1)).toBe(b.plain);
+      expect(answerFor(KEY, id, 1)).toBe(`DN{${b.plain}}`);
+      expect(answerMatches(answerFor(KEY, id, 1), `DN{${b.scrambled}}`)).toBe(
+        false,
       );
-      expect(cells.size).toBe(11);
-      for (const f of p.flickers) {
-        expect(Math.abs(f.a - f.b)).toBeGreaterThanOrEqual(120);
-        expect(f.x).toBeGreaterThan((f.col * PLATE_W) / GRID_COLS);
-        expect(f.x).toBeLessThan(((f.col + 1) * PLATE_W) / GRID_COLS);
-      }
     }
   });
 
-  it("makes sayable code words that spread out (no short list to guess)", () => {
+  it("barcode reads back to the key: wide 1, thin 0, five bars a letter, A = 1", () => {
+    const bits = barcodeBits("MIRAK");
+    expect(bits).toHaveLength(25);
+    const letters = [];
+    for (let i = 0; i < bits.length; i += 5)
+      letters.push(
+        String.fromCharCode(
+          64 + bits.slice(i, i + 5).reduce((n, b) => n * 2 + b, 0),
+        ),
+      );
+    expect(letters.join("")).toBe("MIRAK");
+    expect(bits.slice(0, 5)).toEqual([0, 1, 1, 0, 1]);
+  });
+
+  it("draws the barcode so only bar widths carry the bits", () => {
+    const bits = barcodeBits(boardingFor(KEY, TEAM).key);
+    const w = barcodeWidth(bits);
+    const px = barcodePixels(bits);
+    expect(px.length).toBe(w * BARCODE_H * 3);
+    // Measure dark runs along the middle row.
+    const y = BARCODE_H >> 1;
+    const runs: number[] = [];
+    let run = 0;
+    for (let x = 0; x < w; x++) {
+      const dark = px[(y * w + x) * 3] < 100;
+      if (dark) run++;
+      else if (run) {
+        runs.push(run);
+        run = 0;
+      }
+    }
+    expect(runs.map((r) => (r > 16 ? 1 : 0))).toEqual(bits);
+  });
+
+  it("keys spread out and are never rude", () => {
     const rand = mulberry32(7);
-    const words = Array.from({ length: 2000 }, () => codeWord(rand));
-    for (const w of words)
-      expect(w).toMatch(/^([BDFGHJKLMNPRSTVZ][AEIOU]){3}$/);
-    expect(new Set(words).size).toBeGreaterThan(1990);
-    for (const bad of ["HARAMI", "KAMINA", "LODA", "PENI", "RAPE", "NIG"])
-      expect(words.some((w) => w.includes(bad))).toBe(false);
+    const keys = Array.from({ length: 2000 }, () => sayable(rand, 5));
+    for (const k of keys) expect(k).toMatch(SAYABLE);
+    expect(new Set(keys).size).toBeGreaterThan(1500);
     const teams = Array.from(
       { length: 200 },
-      (_, i) => platesFor(KEY, `t${i}`).word,
+      (_, i) => makeBoarding(mulberry32(i)).plain,
     );
-    expect(new Set(teams).size).toBeGreaterThan(195);
+    expect(new Set(teams).size).toBe(200);
   });
+});
 
-  it("grid letters don't give the code word's pattern away", () => {
-    let vowels = 0;
-    let cells = 0;
-    for (let i = 0; i < 50; i++) {
-      const p = platesFor(KEY, `g${i}`);
-      const movers = new Set(p.movers.map((m) => m.row * GRID_COLS + m.col));
-      p.letters.forEach((l, k) => {
-        if (movers.has(k)) return;
-        cells++;
-        if ("AEIOU".includes(l)) vowels++;
-      });
+describe("orrery", () => {
+  const ids = [TEAM, OTHER, ...Array.from({ length: 30 }, (_, i) => `o${i}`)];
+
+  it("answer is the first tick after 0 with all four moons on the line", () => {
+    for (const id of ids.slice(0, 6)) {
+      const o = orreryFor(KEY, id);
+      for (const m of o.moons) expect(moonSlot(m, o.answer)).toBe(0);
+      for (let t = 1; t < o.answer; t++)
+        expect(o.moons.every((m) => moonSlot(m, t) === 0)).toBe(false);
+      expect(answerFor(KEY, id, 4)).toBe(String(o.answer));
     }
-    expect(vowels / cells).toBeGreaterThan(0.42);
-    expect(vowels / cells).toBeLessThan(0.58);
   });
 
-  it("draws both plates as valid PNGs that differ", () => {
-    const p = platesFor(KEY, TEAM);
-    const a = platePixels(p, "a", mulberry32(p.noise.a));
-    const b = platePixels(p, "b", mulberry32(p.noise.b));
-    expect(a.length).toBe(PLATE_W * PLATE_H * 3);
+  it("can't be watched or guessed: far past the last tick shown", () => {
+    for (const id of ids) {
+      const o = orreryFor(KEY, id);
+      expect(o.answer).toBeGreaterThan(MAX_TICK * 4);
+      expect(new Set(o.moons.map((m) => m.p)).size).toBe(4);
+      for (const m of o.moons) {
+        expect(m.k).toBeGreaterThanOrEqual(2);
+        expect(m.k).toBeLessThanOrEqual(m.p - 2);
+        expect(m.c).toBeLessThan(m.p);
+        // Each moon does cross the line inside the ticks shown.
+        expect(moonSlot(m, m.c)).toBe(0);
+        expect(moonSlot(m, m.c + m.p)).toBe(0);
+        expect(m.c + m.p).toBeLessThanOrEqual(MAX_TICK);
+      }
+    }
+    const answers = new Set(ids.map((id) => orreryFor(KEY, id).answer));
+    expect(answers.size).toBeGreaterThan(ids.length - 2);
+  });
+
+  it("firstAlignment solves small systems by hand", () => {
+    // t ≡ 2 (3), t ≡ 3 (5): 8.
+    expect(
+      firstAlignment([
+        { p: 3, c: 2, k: 1 },
+        { p: 5, c: 3, k: 1 },
+      ]),
+    ).toBe(8);
+    // All on the line at 0: next time is the product.
+    expect(
+      firstAlignment([
+        { p: 3, c: 0, k: 1 },
+        { p: 5, c: 0, k: 1 },
+      ]),
+    ).toBe(15);
+  });
+
+  it("draws frames as valid PNGs that change tick to tick", () => {
+    const o = orreryFor(KEY, TEAM);
+    const a = orreryPixels(o, 0);
+    const b = orreryPixels(o, 1);
+    expect(a.length).toBe(ORRERY_SIZE * ORRERY_SIZE * 3);
     expect(Buffer.compare(Buffer.from(a), Buffer.from(b))).not.toBe(0);
-    const png = encodePng(a, PLATE_W, PLATE_H);
+    const png = encodePng(a, ORRERY_SIZE, ORRERY_SIZE);
     expect(png.subarray(1, 4).toString("ascii")).toBe("PNG");
-    expect(png.length).toBeLessThan(1_500_000);
+    expect(png.length).toBeLessThan(800_000);
   });
 });
 

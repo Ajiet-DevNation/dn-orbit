@@ -9,8 +9,8 @@ export interface LockMeta {
   slug: string;
   title: string;
   points: number;
-  /** What the player types: a DN{...} flag, or a word/code. */
-  answer: "flag" | "word";
+  /** What the player types: a DN{...} flag, a word/code, or a number. */
+  answer: "flag" | "word" | "number";
   /** One-line story shown on the hub. */
   teaser: string;
 }
@@ -22,7 +22,8 @@ export const LOCKS: readonly LockMeta[] = [
     title: "BOARDING PASS",
     points: 100,
     answer: "flag",
-    teaser: "VAULT printed your flight code in invisible ink.",
+    teaser:
+      "VAULT printed your flight code in invisible ink. Then it scrambled it.",
   },
   {
     n: 2,
@@ -42,11 +43,11 @@ export const LOCKS: readonly LockMeta[] = [
   },
   {
     n: 4,
-    slug: "tombaughs-plates",
-    title: "TOMBAUGH'S PLATES",
+    slug: "the-orrery",
+    title: "THE ORRERY",
     points: 250,
-    answer: "word",
-    teaser: "Stars stay still. Six things on these plates don't.",
+    answer: "number",
+    teaser: "Four moons, one launch gate. They rarely agree.",
   },
   {
     n: 5,
