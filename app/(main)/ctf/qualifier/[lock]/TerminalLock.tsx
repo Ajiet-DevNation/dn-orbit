@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { TERMINAL_COMMANDS } from "@/lib/qualifier-terminal";
 
 type Line = { kind: "in" | "out"; text: string };
@@ -8,9 +8,28 @@ type Line = { kind: "in" | "out"; text: string };
 const BANNER =
   'VAULT OS 1.9 · PERIMETER CONSOLE\nTYPE "help" OR PICK A COMMAND BELOW.';
 const LOST = "CONNECTION LOST. TRY AGAIN.";
+// Old lines drop off the top, like a real scrollback.
+const MAX_LINES = 400;
+const append = (l: Line[], line: Line) => [...l, line].slice(-MAX_LINES);
 
-/** Lock 5: a terminal whose every command runs on the server, with the
- *  command list beside it. */
+type Reply = { output: string; cwd: string };
+// The team's filesystem never changes, so the same line in the same folder
+// always prints the same thing: replay it without the trip to the server.
+// unlock is the exception: it counts tries and can print the flag.
+const cacheable = (line: string) => !/^\s*unlock\b/i.test(line);
+
+async function run(cwd: string, line: string) {
+  const res = await fetch("/api/ctf/qualifier/terminal", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cwd, line }),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, data };
+}
+
+/** Lock 5: a terminal whose commands run on the server, with the command
+ *  list beside it. */
 export function TerminalLock() {
   const [lines, setLines] = useState<Line[]>([{ kind: "out", text: BANNER }]);
   const [cwd, setCwd] = useState("~");
@@ -20,6 +39,17 @@ export function TerminalLock() {
   const [at, setAt] = useState(-1);
   const screen = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const seen = useRef(new Map<string, Reply>());
+
+  // Wakes the server while the player reads the screen, so the first real
+  // command doesn't pay for a cold start. help is answered from the cache.
+  useEffect(() => {
+    run("~", "help")
+      .then(({ ok, data }) => {
+        if (ok) seen.current.set("~\nhelp", data);
+      })
+      .catch(() => {});
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on each new line
   useEffect(() => {
@@ -28,30 +58,40 @@ export function TerminalLock() {
   }, [lines]);
 
   const prompt = `guest@vault:${cwd}$`;
-  const say = (text: string) => setLines((l) => [...l, { kind: "out", text }]);
+  const say = (text: string) =>
+    setLines((l) => append(l, { kind: "out", text }));
 
   const exec = async (line: string) => {
     if (busy) return;
     setInput("");
     setAt(-1);
     if (line.trim()) setHistory((h) => [line, ...h].slice(0, 50));
-    setLines((l) => [...l, { kind: "in", text: `${prompt} ${line}` }]);
+    setLines((l) => append(l, { kind: "in", text: `${prompt} ${line}` }));
     if (!line.trim()) return;
+    // Nothing secret in a clear: skip the round trip.
+    if (line.trim() === "clear") {
+      setLines([]);
+      return;
+    }
+    const key = `${cwd}\n${line.trim()}`;
+    const hit = cacheable(line) && seen.current.get(key);
+    if (hit) {
+      setCwd(hit.cwd);
+      if (hit.output) say(hit.output);
+      return;
+    }
     setBusy(true);
     try {
-      const res = await fetch("/api/ctf/qualifier/terminal", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cwd, line }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      const { ok, data } = await run(cwd, line);
+      if (!ok) {
         say(data.error ?? LOST);
         return;
       }
       setCwd(data.cwd);
       if (data.clear) setLines([]);
       else if (data.output) say(data.output);
+      if (cacheable(line) && !data.clear)
+        seen.current.set(key, { output: data.output, cwd: data.cwd });
     } catch {
       say(LOST);
     } finally {
@@ -88,17 +128,7 @@ export function TerminalLock() {
         onClick={() => field.current?.focus({ preventScroll: true })}
         className="flex h-[24rem] flex-col overflow-y-auto border-2 border-white/10 bg-black p-4 font-mono text-xs leading-relaxed text-[#4ade80] sm:h-[28rem]"
       >
-        <div role="log" aria-live="polite">
-          {lines.map((l, i) => (
-            <pre
-              // biome-ignore lint/suspicious/noArrayIndexKey: an append-only log
-              key={i}
-              className={`whitespace-pre-wrap break-words ${l.kind === "in" ? "text-white" : ""}`}
-            >
-              {l.text}
-            </pre>
-          ))}
-        </div>
+        <Log lines={lines} />
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -161,3 +191,21 @@ export function TerminalLock() {
     </div>
   );
 }
+
+// The scrollback, redrawn only when a line lands: typing in the prompt
+// would otherwise re-render every line on each key.
+const Log = memo(function Log({ lines }: { lines: Line[] }) {
+  return (
+    <div role="log" aria-live="polite">
+      {lines.map((l, i) => (
+        <pre
+          // biome-ignore lint/suspicious/noArrayIndexKey: an append-only log
+          key={i}
+          className={`whitespace-pre-wrap break-words ${l.kind === "in" ? "text-white" : ""}`}
+        >
+          {l.text}
+        </pre>
+      ))}
+    </div>
+  );
+});

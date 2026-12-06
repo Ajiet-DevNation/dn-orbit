@@ -4,17 +4,16 @@ import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { answerFor, answerMatches, qualifierSecret } from "@/lib/qualifier";
-import { type LockNo, lockByNo } from "@/lib/qualifier-locks";
+import {
+  type LockNo,
+  lockByNo,
+  TRIES_PER_HOUR,
+  TRIES_PER_MINUTE,
+} from "@/lib/qualifier-locks";
 import { lockLive, playContext } from "@/lib/qualifier-player";
 import { tooManyRequests } from "@/lib/rate-limit";
 import { rateLimitDb } from "@/lib/rate-limit-db";
 import { parseBody, qualifierSubmitSchema } from "@/lib/validation";
-
-// Wrong answers are free, so these stop guessing. The hourly cap matters
-// for lock 4, a number: 40 an hour over the whole window covers about 2% of
-// the smallest answer range.
-const TRIES_PER_MINUTE = 10;
-const TRIES_PER_HOUR = 40;
 
 export async function POST(req: Request) {
   const play = await playContext();

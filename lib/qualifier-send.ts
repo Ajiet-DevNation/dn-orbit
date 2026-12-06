@@ -3,13 +3,16 @@
 // teams; test sends reach only test teams and say [TEST] in the subject.
 // Shared with scripts/emailQualifierInvite.ts, so the button and the script
 // agree on who has been invited.
+// No mailAllowed here: that cap (5 a day per inbox) guards public forms. An
+// admin send is bounded by the member list, and under it a member who had
+// registration and play-link mail that day would silently miss the invite.
 
 import { db } from "./db";
 import { formatEventDateLong, formatEventTime } from "./event-format";
 import { SITE_URL, sendMail } from "./mail";
 import { qualifierSecret, teamPassword } from "./qualifier";
 import { qualifierInviteMail } from "./qualifier-mail";
-import { mailAllowed, rateLimitDb } from "./rate-limit-db";
+import { rateLimitDb } from "./rate-limit-db";
 import { teamDecisionMail } from "./team-mail";
 import type { TeamDecision } from "./teams";
 
@@ -99,8 +102,8 @@ export async function invitedIds(): Promise<Set<string>> {
 
 export interface SendResult {
   sent: number;
-  /** Couldn't be emailed now: mail cap, a mail error, or another admin's
-   *  send holding them. Pressing again retries them. */
+  /** Couldn't be emailed now: a mail error, or another admin's send
+   *  holding them. Pressing again retries them. */
   failed: number;
   /** Real sends: members still to invite after this batch. */
   remaining: number;
@@ -123,7 +126,7 @@ export async function sendRealInvites(
   let failed = 0;
   for (const m of due.slice(0, limit)) {
     const hold = await rateLimitDb(`qual-invite-send:${m.id}`, 1, SEND_HOLD_MS);
-    if (!hold.ok || !(await mailAllowed(m.email)).ok) {
+    if (!hold.ok) {
       failed++;
       continue;
     }
@@ -154,13 +157,11 @@ async function sendToTestTeams(
   let failed = 0;
   for (const m of members)
     for (const mail of build(m)) {
-      const ok =
-        (await mailAllowed(m.email)).ok &&
-        (await sendMail({
-          to: m.email,
-          ...mail,
-          subject: testSubject(mail.subject),
-        }));
+      const ok = await sendMail({
+        to: m.email,
+        ...mail,
+        subject: testSubject(mail.subject),
+      });
       if (ok) sent++;
       else failed++;
     }

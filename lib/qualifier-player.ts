@@ -27,9 +27,28 @@ export interface QualifierInfo {
   testEndsAt: Date | null;
 }
 
+// Every page and API call needs the qualifier row, and it only changes when
+// an admin saves a window. Holding it a few seconds per server instance saves
+// a database trip on each terminal command, guess and orrery frame.
+// ponytail: per-instance TTL, a save shows within QUALIFIER_TTL_MS; use a
+// shared cache with tags if that delay ever matters.
+const QUALIFIER_TTL_MS = 10_000;
+let held: { at: number; q: Promise<QualifierInfo | null> } | null = null;
+
 /** The live qualifier (one at a time), or null when none is set up or its
- *  event isn't public. */
-export async function currentQualifier(): Promise<QualifierInfo | null> {
+ *  event isn't public. Up to QUALIFIER_TTL_MS old. */
+export function currentQualifier(): Promise<QualifierInfo | null> {
+  if (held && Date.now() - held.at < QUALIFIER_TTL_MS) return held.q;
+  const q = loadQualifier();
+  held = { at: Date.now(), q };
+  // A failed read must not stick for the whole TTL.
+  q.catch(() => {
+    if (held?.q === q) held = null;
+  });
+  return q;
+}
+
+async function loadQualifier(): Promise<QualifierInfo | null> {
   const q = await db.qualifier.findFirst({
     orderBy: { startsAt: "desc" },
     include: {

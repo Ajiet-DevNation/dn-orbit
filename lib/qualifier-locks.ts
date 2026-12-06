@@ -69,10 +69,19 @@ export function lockBySlug(slug: string): LockMeta | undefined {
   return LOCKS.find((l) => l.slug === slug);
 }
 
+/** Share of a lock's points a hint costs. */
+export const HINT_SHARE = 0.2;
+
 /** A hint costs a fifth of its lock. */
 export function hintCost(lock: LockMeta): number {
-  return Math.round(lock.points * 0.2);
+  return Math.round(lock.points * HINT_SHARE);
 }
+
+// Wrong answers are free, so these stop guessing. The hourly cap matters
+// for lock 4, a number: 40 an hour over the whole window covers about 2% of
+// the smallest answer range.
+export const TRIES_PER_MINUTE = 10;
+export const TRIES_PER_HOUR = 40;
 
 // ── Window ───────────────────────────────────────────────────────────────────
 

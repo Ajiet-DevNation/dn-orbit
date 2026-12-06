@@ -27,7 +27,7 @@ export async function GET(req: Request) {
   const total = wav.length;
   const headers = {
     "Content-Type": "audio/wav",
-    "Content-Disposition": 'inline; filename="channel-9.wav"',
+    "Content-Disposition": "inline",
     // Same file all window; per team, so never shared caches.
     "Cache-Control": "private, max-age=3600",
     "Accept-Ranges": "bytes",
