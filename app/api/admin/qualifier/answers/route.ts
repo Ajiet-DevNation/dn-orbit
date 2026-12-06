@@ -11,6 +11,10 @@ import {
 import { adminTeam } from "@/lib/qualifier-admin";
 import { LOCKS } from "@/lib/qualifier-locks";
 
+/** "C4": column letter, row number, as the plate grid reads. */
+const cell = (c: { col: number; row: number }) =>
+  `${"ABCDEFGH"[c.col]}${c.row + 1}`;
+
 export async function GET(req: NextRequest) {
   const teamId = req.nextUrl.searchParams.get("teamId") ?? "";
   const found = await adminTeam(teamId);
@@ -26,9 +30,10 @@ export async function GET(req: NextRequest) {
         answer: answerFor(key, teamId, l.n),
       })),
       notes: [
-        `Channel 9 says: ${morseFor(key, teamId).text}`,
-        `Plates: movers in columns ${plates.movers.map((m) => `${"ABCDEFGH"[m.col]}${m.row + 1}`).join(", ")}`,
-        `Terminal: shift ${term.shift}, phrase ${term.phrase}`,
+        "Docking: the colour code changes every run; a win gives the flag above.",
+        `Channel 9 says: ${morseFor(key, teamId).text} (sent with dots and dashes swapped)`,
+        `Plates: movers in cells ${plates.movers.map(cell).join(", ")}; flickering decoys in ${plates.flickers.map(cell).join(", ")}`,
+        `Terminal: shift codes ${term.changes.map((c) => `${c.shift} (day ${c.day})`).join(", ")}; lock.enc written day ${term.writtenDay}, so shift ${term.shift}, phrase ${term.phrase}`,
       ],
     },
     { headers: { "Cache-Control": "no-store" } },

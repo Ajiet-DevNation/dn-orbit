@@ -1,5 +1,7 @@
 // Lock 3, Static on Channel 9: a per-team message in Morse, served as a WAV so
-// the text never reaches the page. The server picks the message
+// the text never reaches the page. VAULT's key is wired backwards: every dot
+// goes out as a dash and every dash as a dot, so a plain decoder reads
+// nonsense until the player works that out from the known VVV opening. The server picks the message
 // (lib/qualifier.ts); this file turns text into tones.
 
 const MORSE: Record<string, string> = {
@@ -41,8 +43,12 @@ const MORSE: Record<string, string> = {
   "9": "----.",
 };
 
-/** The chart shown on the lock page. */
-export const MORSE_CHART = Object.entries(MORSE);
+/** The chart shown on the lock page: A–Z, then 0–9. (Object.entries puts
+ *  number-like keys first.) */
+const isDigit = (c: string) => (/\d/.test(c) ? 1 : 0);
+export const MORSE_CHART = Object.entries(MORSE).sort(
+  ([a], [b]) => isDigit(a) - isDigit(b) || a.localeCompare(b),
+);
 
 export function toMorse(text: string): string {
   return text
@@ -81,8 +87,13 @@ const LETTER_GAP_MS = DOT_MS * 3 * 2.5;
 const WORD_GAP_MS = DOT_MS * 7 * 2.5;
 const REPEAT_GAP_MS = 2500;
 
-/** [toneOn, durationMs] steps for the whole broadcast. */
-export function morseSteps(text: string, repeats = 3): [boolean, number][] {
+/** [toneOn, durationMs] steps for the whole broadcast. `backwards` sends a
+ *  dash for every dot and a dot for every dash (lock 3's wiring fault). */
+export function morseSteps(
+  text: string,
+  repeats = 3,
+  backwards = false,
+): [boolean, number][] {
   const steps: [boolean, number][] = [[false, 600]];
   for (let r = 0; r < repeats; r++) {
     const words = text.toUpperCase().split(" ").filter(Boolean);
@@ -90,7 +101,7 @@ export function morseSteps(text: string, repeats = 3): [boolean, number][] {
       [...word].forEach((ch, ci) => {
         [...MORSE[ch]].forEach((sym, si) => {
           if (si > 0) steps.push([false, DOT_MS]);
-          steps.push([true, sym === "." ? DOT_MS : DOT_MS * 3]);
+          steps.push([true, (sym === ".") !== backwards ? DOT_MS : DOT_MS * 3]);
         });
         if (ci < word.length - 1) steps.push([false, LETTER_GAP_MS]);
       });
@@ -107,8 +118,8 @@ const TONE_HZ = 620;
 const RAMP_S = 0.005;
 
 /** 8-bit mono PCM WAV of the broadcast. */
-export function morseWav(text: string, repeats = 3): Buffer {
-  const steps = morseSteps(text, repeats);
+export function morseWav(text: string, repeats = 3, backwards = false): Buffer {
+  const steps = morseSteps(text, repeats, backwards);
   const total = steps.reduce(
     (n, [, ms]) => n + Math.round((ms / 1000) * RATE),
     0,

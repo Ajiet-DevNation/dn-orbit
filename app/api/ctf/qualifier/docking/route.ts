@@ -1,16 +1,28 @@
-// Lock 2: START hands out a signed run (its seed decides the spin); FINISH
-// replays the presses from that seed and returns the team's flag on 5 docks.
+// Lock 2, Docking Codes: START hands out a signed run; GUESS scores one guess
+// against the run's code (only the server can work it out) and returns the
+// team's flag when all 4 clamps lock. A run allows MAX_GUESSES guesses,
+// counted in Postgres so a second tab or instance can't reset them.
 
 import { randomInt } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
-import { flagFor, qualifierSecret, signRun, verifyRun } from "@/lib/qualifier";
-import { dockingPlan, pressesError, replayWins } from "@/lib/qualifier-docking";
+import {
+  dockingCodeFor,
+  flagFor,
+  qualifierSecret,
+  RUN_TOKEN_TTL_MS,
+  signRun,
+  verifyRun,
+} from "@/lib/qualifier";
+import {
+  CLAMPS,
+  isGuess,
+  MAX_GUESSES,
+  scoreGuess,
+} from "@/lib/qualifier-docking";
 import { lockLive, playContext } from "@/lib/qualifier-player";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { rateLimitDb } from "@/lib/rate-limit-db";
 import { parseBody, qualifierDockingSchema } from "@/lib/validation";
-
-/** Network and clock slack between the browser's run and the server's. */
-const CLOCK_SLACK_MS = 5_000;
 
 export async function POST(req: NextRequest) {
   const play = await playContext();
@@ -21,7 +33,7 @@ export async function POST(req: NextRequest) {
 
   const limit = rateLimit(
     rateLimitKey(req, "qual-docking", player.registrationId),
-    30,
+    60,
     60_000,
   );
   if (!limit.ok) return tooManyRequests(limit);
@@ -30,30 +42,50 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok)
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   const key = qualifierSecret();
+  const teamId = player.team.id;
 
   if (parsed.data.action === "start") {
-    const seed = randomInt(2 ** 31);
+    const seed = randomInt(2 ** 47);
     return NextResponse.json({
-      seed,
-      token: signRun(key, { t: player.team.id, s: seed, at: Date.now() }),
+      token: signRun(key, { t: teamId, s: seed, at: Date.now() }),
+      guesses: MAX_GUESSES,
     });
   }
 
-  const run = verifyRun(key, parsed.data.token);
-  if (!run || run.t !== player.team.id)
+  const { token, guess } = parsed.data;
+  const run = verifyRun(key, token);
+  if (!run || run.t !== teamId)
     return NextResponse.json(
-      { error: "That run expired. Start a new one." },
+      { error: "VAULT: THAT RUN EXPIRED. START A NEW ONE." },
       { status: 409 },
     );
-  const { presses } = parsed.data;
-  const bad = pressesError(presses);
-  // Presses can't be later than the time that has passed since START.
-  const tooLate =
-    presses[presses.length - 1] > Date.now() - run.at + CLOCK_SLACK_MS;
-  if (bad || tooLate || !replayWins(dockingPlan(run.s), presses))
+  if (!isGuess(guess))
     return NextResponse.json(
-      { error: "VAULT: DOCKING FAILED. TRY AGAIN." },
-      { status: 422 },
+      { error: "Pick 4 different colours." },
+      { status: 400 },
     );
-  return NextResponse.json({ flag: flagFor(key, player.team.id, 2) });
+
+  const used = await rateLimitDb(
+    `qual-dock-run:${teamId}:${run.s}`,
+    MAX_GUESSES,
+    RUN_TOKEN_TTL_MS,
+  );
+  if (!used.ok)
+    return NextResponse.json(
+      { error: "VAULT: OUT OF GUESSES. START A NEW RUN." },
+      { status: 409 },
+    );
+
+  const code = dockingCodeFor(key, teamId, run.s);
+  const { locked, loose } = scoreGuess(code, guess);
+  const left = used.remaining;
+  const won = locked === CLAMPS;
+  return NextResponse.json({
+    locked,
+    loose,
+    left,
+    ...(won ? { flag: flagFor(key, teamId, 2) } : {}),
+    // The run is over: its code is useless now, so show it.
+    ...(!won && left === 0 ? { code } : {}),
+  });
 }

@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { TERMINAL_COMMANDS } from "@/lib/qualifier-terminal";
 
 type Line = { kind: "in" | "out"; text: string };
 
-const BANNER = 'VAULT OS 1.9 · PERIMETER CONSOLE\nTYPE "help" FOR COMMANDS.';
+const BANNER =
+  'VAULT OS 1.9 · PERIMETER CONSOLE\nTYPE "help" OR PICK A COMMAND BELOW.';
+const LOST = "CONNECTION LOST. TRY AGAIN.";
 
-/** Lock 5: a terminal whose every command runs on the server. */
+/** Lock 5: a terminal whose every command runs on the server, with the
+ *  command list beside it. */
 export function TerminalLock() {
   const [lines, setLines] = useState<Line[]>([{ kind: "out", text: BANNER }]);
   const [cwd, setCwd] = useState("~");
@@ -14,20 +18,20 @@ export function TerminalLock() {
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const [at, setAt] = useState(-1);
-  const end = useRef<HTMLDivElement>(null);
+  const screen = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on each new line
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
+    const el = screen.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
 
   const prompt = `guest@vault:${cwd}$`;
+  const say = (text: string) => setLines((l) => [...l, { kind: "out", text }]);
 
-  const run = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const exec = async (line: string) => {
     if (busy) return;
-    const line = input;
     setInput("");
     setAt(-1);
     if (line.trim()) setHistory((h) => [line, ...h].slice(0, 50));
@@ -42,24 +46,17 @@ export function TerminalLock() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setLines((l) => [
-          ...l,
-          { kind: "out", text: data.error ?? "CONNECTION LOST. TRY AGAIN." },
-        ]);
+        say(data.error ?? LOST);
         return;
       }
       setCwd(data.cwd);
       if (data.clear) setLines([]);
-      else if (data.output)
-        setLines((l) => [...l, { kind: "out", text: data.output }]);
+      else if (data.output) say(data.output);
     } catch {
-      setLines((l) => [
-        ...l,
-        { kind: "out", text: "CONNECTION LOST. TRY AGAIN." },
-      ]);
+      say(LOST);
     } finally {
       setBusy(false);
-      field.current?.focus();
+      field.current?.focus({ preventScroll: true });
     }
   };
 
@@ -74,40 +71,91 @@ export function TerminalLock() {
     setInput(next === -1 ? "" : history[next]);
   };
 
+  // A command with an argument waits in the prompt; one without runs.
+  const pick = (fill: string) => {
+    if (fill.endsWith(" ")) {
+      setInput(fill);
+      field.current?.focus({ preventScroll: true });
+    } else void exec(fill);
+  };
+
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: clicking focuses the input, which handles the keys
-    // biome-ignore lint/a11y/noStaticElementInteractions: same: a convenience on top of the real input
-    <div
-      onClick={() => field.current?.focus()}
-      className="flex h-[26rem] flex-col overflow-y-auto border-2 border-white/10 bg-black p-4 font-mono text-xs leading-relaxed text-[#4ade80]"
-    >
-      {lines.map((l, i) => (
-        <pre
-          // biome-ignore lint/suspicious/noArrayIndexKey: an append-only log
-          key={i}
-          className={`whitespace-pre-wrap break-words ${l.kind === "in" ? "text-white" : ""}`}
+    <div className="flex flex-col gap-4">
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: clicking focuses the input, which handles the keys */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: same: a convenience on top of the real input */}
+      <div
+        ref={screen}
+        onClick={() => field.current?.focus({ preventScroll: true })}
+        className="flex h-[24rem] flex-col overflow-y-auto border-2 border-white/10 bg-black p-4 font-mono text-xs leading-relaxed text-[#4ade80] sm:h-[28rem]"
+      >
+        {lines.map((l, i) => (
+          <pre
+            // biome-ignore lint/suspicious/noArrayIndexKey: an append-only log
+            key={i}
+            className={`whitespace-pre-wrap break-words ${l.kind === "in" ? "text-white" : ""}`}
+          >
+            {l.text}
+          </pre>
+        ))}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void exec(input);
+          }}
+          className="flex items-center gap-2"
         >
-          {l.text}
-        </pre>
-      ))}
-      <form onSubmit={run} className="flex items-center gap-2">
-        <label htmlFor="vault-input" className="shrink-0 text-white">
-          {prompt}
-        </label>
-        <input
-          id="vault-input"
-          ref={field}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={onKey}
-          maxLength={200}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          className="min-w-0 flex-1 bg-transparent text-white caret-[#4ade80] outline-none"
-        />
-      </form>
-      <div ref={end} />
+          <label htmlFor="vault-input" className="shrink-0 text-white">
+            {prompt}
+          </label>
+          <input
+            id="vault-input"
+            ref={field}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={onKey}
+            maxLength={200}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            className="min-w-0 flex-1 bg-transparent text-white caret-[#4ade80] outline-none"
+          />
+          {busy && (
+            <span className="shrink-0 text-white/40" aria-live="polite">
+              …
+            </span>
+          )}
+        </form>
+      </div>
+
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="retro text-[9px] tracking-widest text-muted-foreground">
+            COMMANDS
+          </span>
+          <span className="text-[11px] text-muted-foreground">
+            Click to use · ↑ ↓ for history
+          </span>
+        </div>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {TERMINAL_COMMANDS.map((c) => (
+            <li key={c.usage}>
+              <button
+                type="button"
+                onClick={() => pick(c.fill)}
+                disabled={busy}
+                className="flex w-full flex-col items-start gap-1 border-2 border-white/10 px-3 py-2 text-left transition-colors hover:border-brand disabled:opacity-50"
+              >
+                <code className="font-mono text-xs text-[#4ade80]">
+                  {c.usage}
+                </code>
+                <span className="text-[11px] leading-snug text-muted-foreground">
+                  {c.does.charAt(0) + c.does.slice(1).toLowerCase()}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }

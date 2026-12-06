@@ -31,12 +31,15 @@ export async function submitAnswer(
 export function FlagForm({
   lock,
   kind,
+  format,
   hintCost,
   captured,
   hint: takenHint,
 }: {
   lock: number;
   kind: "flag" | "word";
+  /** What to type, e.g. "6-LETTER WORD". */
+  format: string;
   hintCost: number;
   captured: boolean;
   /** The hint text when the team already took it. */
@@ -102,7 +105,7 @@ export function FlagForm({
           htmlFor="lock-answer"
           className="retro text-[9px] tracking-widest text-muted-foreground"
         >
-          {kind === "flag" ? "YOUR FLAG · DN{...}" : "YOUR ANSWER"}
+          YOUR ANSWER · {format}
         </label>
         <Input
           id="lock-answer"

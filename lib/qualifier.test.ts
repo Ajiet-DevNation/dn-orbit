@@ -3,6 +3,7 @@ import {
   answerFor,
   answerMatches,
   asOf,
+  dockingCodeFor,
   flagFor,
   morseFor,
   platesFor,
@@ -15,17 +16,7 @@ import {
   verifyRun,
   yearGroup,
 } from "./qualifier";
-import {
-  DOCKS_TO_WIN,
-  dockingPlan,
-  MIN_GAP_MS,
-  offTop,
-  perfectPressAfter,
-  press,
-  pressesError,
-  replayWins,
-  START_STATE,
-} from "./qualifier-docking";
+import { CLAMPS, isGuess, MAX_GUESSES, scoreGuess } from "./qualifier-docking";
 import {
   freezesAt,
   hintCost,
@@ -36,7 +27,13 @@ import {
   TOTAL_POINTS,
   windowState,
 } from "./qualifier-locks";
-import { fromMorse, morseSteps, morseWav, toMorse } from "./qualifier-morse";
+import {
+  fromMorse,
+  MORSE_CHART,
+  morseSteps,
+  morseWav,
+  toMorse,
+} from "./qualifier-morse";
 import {
   encodePng,
   GRID_COLS,
@@ -45,7 +42,12 @@ import {
   PLATE_WORDS,
   platePixels,
 } from "./qualifier-plates";
-import { caesar, parseCwd, runCommand } from "./qualifier-terminal";
+import {
+  caesar,
+  isUnlockAttempt,
+  parseCwd,
+  runCommand,
+} from "./qualifier-terminal";
 
 const KEY = "k".repeat(40);
 const TEAM = "11111111-1111-4111-8111-111111111111";
@@ -113,62 +115,67 @@ describe("per-team answers", () => {
   });
 });
 
-describe("docking", () => {
-  const plan = dockingPlan(1234);
+describe("docking codes", () => {
+  it("makes a code of 4 different colours, new per run and per team", () => {
+    const code = dockingCodeFor(KEY, TEAM, 7);
+    expect(isGuess(code)).toBe(true);
+    expect(dockingCodeFor(KEY, TEAM, 7)).toEqual(code);
+    const runs = new Set(
+      Array.from({ length: 40 }, (_, s) => dockingCodeFor(KEY, TEAM, s).join()),
+    );
+    expect(runs.size).toBeGreaterThan(30);
+    const teams = new Set(
+      ["a", "b", "c", "d", "e", "f"].map((t) =>
+        dockingCodeFor(KEY, t, 7).join(),
+      ),
+    );
+    expect(teams.size).toBeGreaterThan(4);
+  });
 
-  /** Presses a bot would make: perfect, 1 s apart. */
-  function perfectRun(skew = 0) {
-    let state = START_STATE;
-    let t = 1000;
-    const presses: number[] = [];
-    while (state.streak < DOCKS_TO_WIN) {
-      t = perfectPressAfter(plan, state, t + MIN_GAP_MS) + skew;
-      presses.push(t);
-      state = press(plan, state, t).state;
-      if (presses.length > 20) break;
+  it("scores LOCKED and LOOSE clamps", () => {
+    const code = [0, 1, 2, 3];
+    expect(scoreGuess(code, [0, 1, 2, 3])).toEqual({ locked: 4, loose: 0 });
+    expect(scoreGuess(code, [3, 2, 1, 0])).toEqual({ locked: 0, loose: 4 });
+    expect(scoreGuess(code, [0, 2, 4, 5])).toEqual({ locked: 1, loose: 1 });
+    expect(scoreGuess(code, [4, 5, 4, 5])).toEqual({ locked: 0, loose: 0 });
+  });
+
+  it("only takes 4 different colours as a guess", () => {
+    expect(isGuess([0, 1, 2, 5])).toBe(true);
+    expect(isGuess([0, 1, 2])).toBe(false);
+    expect(isGuess([0, 1, 2, 2])).toBe(false);
+    expect(isGuess([0, 1, 2, 6])).toBe(false);
+    expect(isGuess([0, 1, 2, 1.5])).toBe(false);
+    expect(isGuess([0, 1, 2, -1])).toBe(false);
+    expect(isGuess("0123")).toBe(false);
+  });
+
+  it("can always be cracked inside the guess limit", () => {
+    // Keep only codes that fit every answer so far: a careful player.
+    const all: number[][] = [];
+    for (let a = 0; a < 6; a++)
+      for (let b = 0; b < 6; b++)
+        for (let c = 0; c < 6; c++)
+          for (let d = 0; d < 6; d++)
+            if (isGuess([a, b, c, d])) all.push([a, b, c, d]);
+    expect(all).toHaveLength(360);
+    let worst = 0;
+    for (const code of all) {
+      let left = all;
+      let tries = 0;
+      for (;;) {
+        const guess = left[0];
+        tries++;
+        const s = scoreGuess(code, guess);
+        if (s.locked === CLAMPS) break;
+        left = left.filter((c) => {
+          const t = scoreGuess(c, guess);
+          return t.locked === s.locked && t.loose === s.loose;
+        });
+      }
+      worst = Math.max(worst, tries);
     }
-    return presses;
-  }
-
-  it("is the same run for the same seed", () => {
-    expect(dockingPlan(1234)).toEqual(plan);
-    expect(dockingPlan(1235)).not.toEqual(plan);
-  });
-
-  it("wins with five docks in a row, inside the tolerance", () => {
-    expect(replayWins(plan, perfectRun())).toBe(true);
-    expect(replayWins(plan, perfectRun(60))).toBe(true);
-  });
-
-  it("loses when every press is off the port", () => {
-    expect(replayWins(plan, perfectRun(250))).toBe(false);
-  });
-
-  it("starts the streak over on a miss", () => {
-    let state = START_STATE;
-    const hit = perfectPressAfter(plan, state, 500);
-    state = press(plan, state, hit).state;
-    expect(state.streak).toBe(1);
-    const miss = perfectPressAfter(plan, state, hit + MIN_GAP_MS) + 300;
-    expect(press(plan, state, miss).state.streak).toBe(0);
-  });
-
-  it("refuses press lists no person could make", () => {
-    expect(pressesError([])).not.toBeNull();
-    expect(pressesError([100, 150])).toContain("close");
-    expect(pressesError([-1])).not.toBeNull();
-    expect(pressesError(["1"])).not.toBeNull();
-    expect(pressesError([Number.NaN])).not.toBeNull();
-    expect(
-      pressesError(Array.from({ length: 200 }, (_, i) => i * 300)),
-    ).toContain("many");
-    expect(pressesError(perfectRun())).toBeNull();
-  });
-
-  it("measures how far the port is from the top", () => {
-    expect(offTop(0)).toBe(0);
-    expect(offTop(350)).toBe(10);
-    expect(offTop(-5)).toBe(5);
+    expect(worst).toBeLessThanOrEqual(MAX_GUESSES);
   });
 });
 
@@ -203,6 +210,23 @@ describe("morse", () => {
     expect(morseFor(KEY, OTHER).text).not.toBe(m.text);
   });
 
+  it("lists the chart A to Z, then 0 to 9", () => {
+    const keys = MORSE_CHART.map(([k]) => k).join("");
+    expect(keys).toBe("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+  });
+
+  it("can send every beep backwards: dots long, dashes short", () => {
+    const tones = (text: string, flip: boolean) =>
+      morseSteps(text, 1, flip)
+        .filter(([on]) => on)
+        .map(([, ms]) => ms);
+    // E is one dot; T one dash. Wired backwards, they swap.
+    expect(tones("E", true)).toEqual(tones("T", false));
+    expect(tones("V", true)).toEqual(tones("V", false).map((ms) => 280 - ms));
+    // Same gaps, so the message length barely changes.
+    expect(morseSteps("VVV", 1, true).length).toBe(morseSteps("VVV", 1).length);
+  });
+
   it("builds a playable 8-bit WAV of the whole broadcast", () => {
     const wav = morseWav("VVV E");
     expect(wav.toString("ascii", 0, 4)).toBe("RIFF");
@@ -233,6 +257,22 @@ describe("plates", () => {
     }
   });
 
+  it("adds flickering decoys that never move or share a mover's cell", () => {
+    for (const id of [TEAM, OTHER, "a", "b", "c"]) {
+      const p = platesFor(KEY, id);
+      expect(p.flickers).toHaveLength(5);
+      const cells = new Set(
+        [...p.movers, ...p.flickers].map((c) => c.row * GRID_COLS + c.col),
+      );
+      expect(cells.size).toBe(11);
+      for (const f of p.flickers) {
+        expect(Math.abs(f.a - f.b)).toBeGreaterThanOrEqual(120);
+        expect(f.x).toBeGreaterThan((f.col * PLATE_W) / GRID_COLS);
+        expect(f.x).toBeLessThan(((f.col + 1) * PLATE_W) / GRID_COLS);
+      }
+    }
+  });
+
   it("has a word list of unique six-letter words", () => {
     expect(PLATE_WORDS.every((w) => /^[A-Z]{6}$/.test(w))).toBe(true);
     expect(new Set(PLATE_WORDS).size).toBe(PLATE_WORDS.length);
@@ -258,19 +298,66 @@ describe("terminal", () => {
   it("walks the whole trail to the flag", () => {
     expect(run("cat readme.txt").output).toContain("MAINTENANCE");
     const grep = run("grep maintenance logs").output;
-    const real = grep.split("\n").filter((l) => l.includes("SHIFT CODE"));
-    expect(real).toHaveLength(1);
-    const shift = Number(real[0].match(/SET TO (\d+)/)?.[1]);
-    expect(shift).toBe(world.shift);
+    const changes = grep
+      .split("\n")
+      .filter((l) => l.includes("SHIFT CODE"))
+      .map((l) => ({
+        day: Number(l.match(/^day(\d+)\.log/)?.[1]),
+        shift: Number(l.match(/SET TO (\d+)/)?.[1]),
+      }));
+    expect(changes).toEqual(world.changes);
     expect(run("ls").output).not.toContain(".vault");
     expect(run("ls -a").output).toContain(".vault/");
-    const enc = run("cat .vault/lock.enc").output;
-    const plain = caesar(enc, -shift);
-    expect(plain).toBe(`OVERRIDE PHRASE: ${world.phrase}`);
-    const phrase = plain.split(": ")[1];
-    const out = run(`unlock ${phrase.toLowerCase().replaceAll("-", " ")}`);
+    const note = run("cat .vault/note.txt").output;
+    const written = Number(note.match(/ON DAY (\d+)/)?.[1]);
+    expect(written).toBe(world.writtenDay);
+    const inUse = changes.filter((c) => c.day < written).at(-1)?.shift;
+    expect(inUse).toBe(world.shift);
+    const lines = run("cat .vault/lock.enc").output.split("\n");
+    expect(lines).toHaveLength(4);
+    const real = lines
+      .map((l) => caesar(l, -world.shift))
+      .filter((l) => l.startsWith("OVERRIDE PHRASE: "));
+    expect(real).toEqual([`OVERRIDE PHRASE: ${world.phrase}`]);
+    const out = run(
+      `unlock ${world.phrase.toLowerCase().replaceAll("-", " ")}`,
+    );
     expect(out.unlocked).toBe(true);
     expect(out.output).toContain(flag);
+  });
+
+  it("hides one phrase per shift code, and only the right one unlocks", () => {
+    const lines = run("cat .vault/lock.enc").output.split("\n");
+    const phrases = world.changes.map(({ shift }) =>
+      lines
+        .map((l) => caesar(l, -shift))
+        .find((l) => l.startsWith("OVERRIDE PHRASE: "))
+        ?.slice(17),
+    );
+    expect(new Set(phrases).size).toBe(4);
+    expect(phrases).toContain(world.phrase);
+    expect(world.decoys).toHaveLength(3);
+    for (const p of world.decoys) {
+      expect(phrases).toContain(p);
+      expect(run(`unlock ${p}`).unlocked).toBe(false);
+    }
+  });
+
+  it("puts the written day strictly between shift changes, every team", () => {
+    for (const id of [TEAM, OTHER, "a", "b", "c", "d", "e", "f", "g", "h"]) {
+      const w = terminalFor(KEY, id);
+      const days = w.changes.map((c) => c.day);
+      expect(days).toHaveLength(4);
+      expect(new Set(w.changes.map((c) => c.shift)).size).toBe(4);
+      expect(w.changes.every((c) => c.shift >= 1 && c.shift <= 25)).toBe(true);
+      expect(w.changes.some((c) => c.shift === 13)).toBe(false);
+      expect(days).not.toContain(w.writtenDay);
+      expect(w.writtenDay).toBeGreaterThan(days[0]);
+      expect(w.writtenDay).toBeLessThanOrEqual(40);
+      expect(w.changes.filter((c) => c.day < w.writtenDay).at(-1)?.shift).toBe(
+        w.shift,
+      );
+    }
   });
 
   it("never gives the flag for a wrong phrase or the decoy", () => {
@@ -280,6 +367,14 @@ describe("terminal", () => {
     expect(run("unlock").output).toContain("USAGE");
     for (const cmd of ["ls -a", "cat readme.txt", "grep FLAG logs", "help"])
       expect(run(cmd).output).not.toContain(flag);
+  });
+
+  it("knows which lines try a phrase", () => {
+    expect(isUnlockAttempt("unlock ORBIT THRUST 47")).toBe(true);
+    expect(isUnlockAttempt("  UNLOCK x")).toBe(true);
+    expect(isUnlockAttempt("unlock")).toBe(false);
+    expect(isUnlockAttempt("unlock - -")).toBe(false);
+    expect(isUnlockAttempt("cat unlock")).toBe(false);
   });
 
   it("moves between folders and stays inside home", () => {
@@ -343,6 +438,25 @@ describe("ranking", () => {
     const r = rankTeams([t("a", [100], 5, 1), t("b", [100], 5, 1)]);
     expect(r[0].score).toBe(80);
     expect(r.map((x) => x.rank)).toEqual([1, 1]);
+  });
+
+  it("counts a late hint as the time a team reached its score", () => {
+    const at = (min: number) => new Date(Date.UTC(2026, 11, 9, 10, min));
+    // Both end on 80: "late" got there at its hint (min 40), "early" at its
+    // capture (min 20).
+    const late: TeamResult = {
+      ...t("late", [], 0),
+      solves: [{ lock: 1, points: 100, solvedAt: at(5) }],
+      hints: [{ lock: 2, cost: 20, takenAt: at(40) }],
+    };
+    const early: TeamResult = {
+      ...t("early", [], 0),
+      solves: [{ lock: 1, points: 100, solvedAt: at(20) }],
+      hints: [{ lock: 2, cost: 20, takenAt: at(10) }],
+    };
+    const r = rankTeams([late, early]);
+    expect(r.map((x) => x.id)).toEqual(["early", "late"]);
+    expect(r[1].lastAt).toEqual(at(40));
   });
 
   it("shows the board as it stood at the freeze", () => {

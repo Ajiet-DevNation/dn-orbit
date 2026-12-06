@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { PixelCheck } from "@/components/ui/PixelIcons";
+import { PixelArrow, PixelCheck } from "@/components/ui/PixelIcons";
 import type { LockMeta } from "@/lib/qualifier-locks";
 import type { Board } from "@/lib/qualifier-results";
 import { Panel } from "./QualifierShell";
 
 const POLL_MS = 15_000;
+const pad = (n: number) => String(n).padStart(2, "0");
 
-/** The lock list, the team's score and the live board, refreshed every 15 s
- *  so a teammate's capture shows up without a reload. */
+/** The lock list beside the team's score and the live board, refreshed every
+ *  15 s so a teammate's capture shows up without a reload. */
 export function HubClient({
   locks,
   initial,
@@ -35,15 +36,23 @@ export function HubClient({
       }
     };
     const id = setInterval(tick, POLL_MS);
-    return () => clearInterval(id);
+    // Back on the tab: catch up now, not up to 15 s later.
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, []);
 
   const mine = board.mine;
+  const total = locks.reduce((s, l) => s + l.points, 0);
+
   return (
-    <>
-      <Panel label="YOUR TEAM">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <span className="retro text-2xl text-white">
+    // Phone: team, locks, board. Laptop: locks left, team and board right.
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr] lg:items-start">
+      <Panel label="YOUR TEAM" className="lg:col-start-2 lg:row-start-1">
+        <div className="flex items-end justify-between gap-3">
+          <span className="retro text-3xl text-white">
             {mine?.score ?? 0}
             <span className="ml-2 text-[10px] text-muted-foreground">PTS</span>
           </span>
@@ -51,43 +60,79 @@ export function HubClient({
             {mine?.solved.length ?? 0} / {locks.length} LOCKS
           </span>
         </div>
+        <div className="flex gap-1.5" aria-hidden>
+          {locks.map((l) => (
+            <span
+              key={l.n}
+              className={`h-3 flex-1 border-2 ${mine?.solved.includes(l.n) ? "border-brand bg-brand" : "border-white/15"}`}
+            />
+          ))}
+        </div>
+        {(mine?.hints.length ?? 0) > 0 && (
+          <span className="text-[11px] text-muted-foreground">
+            {mine?.hints.length} hint{mine?.hints.length === 1 ? "" : "s"} taken
+          </span>
+        )}
       </Panel>
-
-      <Panel label="THE LOCKS">
-        <ol className="flex flex-col gap-2">
+      <Panel
+        label={`THE LOCKS · ${total} PTS`}
+        className="lg:col-start-1 lg:row-span-2 lg:row-start-1"
+      >
+        <ol className="flex flex-col gap-3">
           {locks.map((l) => {
-            const done = mine?.solved.includes(l.n);
+            const done = mine?.solved.includes(l.n) ?? false;
+            const hinted = mine?.hints.includes(l.n) ?? false;
             const body = (
               <>
-                <span className="retro text-[9px] text-brand-light">
-                  {String(l.n).padStart(2, "0")}
+                <span
+                  className={`retro hidden size-10 shrink-0 items-center justify-center border-2 text-[10px] sm:flex ${done ? "border-brand bg-brand text-black" : "border-white/15 text-brand-light"}`}
+                >
+                  {done ? <PixelCheck className="text-base" /> : pad(l.n)}
                 </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="retro text-[11px] text-white">
+                <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <span className="retro text-[11px] leading-relaxed text-white">
+                    <span className="text-brand-light sm:hidden">
+                      {pad(l.n)}{" "}
+                    </span>
                     {l.title}
                   </span>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs leading-relaxed text-muted-foreground">
                     {l.teaser}
                   </span>
+                  <span className="flex flex-wrap gap-2">
+                    <Tag>{l.answer === "flag" ? "FLAG" : "WORD"}</Tag>
+                    {hinted && <Tag tone="hint">HINT TAKEN</Tag>}
+                  </span>
                 </span>
-                <span className="retro shrink-0 text-[9px] text-muted-foreground">
+                <span className="flex shrink-0 flex-col items-end gap-2">
                   {done ? (
-                    <span className="flex items-center gap-1 text-brand-light">
-                      <PixelCheck /> CAPTURED
+                    <span className="retro text-[9px] text-brand-light">
+                      CAPTURED
                     </span>
                   ) : (
-                    `${l.points} PTS`
+                    <span className="retro text-[10px] text-white">
+                      {l.points}
+                      <span className="ml-1 text-[8px] text-muted-foreground">
+                        PTS
+                      </span>
+                    </span>
+                  )}
+                  {open && (
+                    <PixelArrow
+                      dir="right"
+                      className="text-muted-foreground transition-colors group-hover:text-brand-light"
+                    />
                   )}
                 </span>
               </>
             );
-            const cls = `flex items-center gap-4 border-2 px-4 py-3 ${done ? "border-brand/50 bg-brand/[0.06]" : "border-white/10"}`;
+            const cls = `group flex items-center gap-3 border-2 px-3 py-4 sm:gap-4 sm:px-4 ${done ? "border-brand/50 bg-brand/[0.06]" : "border-white/10"}`;
             return (
               <li key={l.n}>
                 {open ? (
                   <Link
                     href={`/ctf/qualifier/${l.slug}`}
-                    className={`${cls} transition-colors hover:border-brand`}
+                    className={`${cls} transition-colors hover:border-brand focus-visible:border-brand`}
                   >
                     {body}
                   </Link>
@@ -101,41 +146,73 @@ export function HubClient({
       </Panel>
 
       <Panel
-        label={
-          board.frozen ? "BOARD · FROZEN FOR THE FINAL MINUTES" : "LIVE BOARD"
-        }
+        label={board.frozen ? "BOARD · FROZEN" : "LIVE BOARD"}
+        className="lg:col-start-2 lg:row-start-2"
       >
+        {board.frozen && (
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            Frozen for the final minutes. Your own score above stays live.
+          </p>
+        )}
         {board.rows.length === 0 ? (
           <p className="text-xs text-muted-foreground">No teams yet.</p>
         ) : (
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="retro text-[8px] tracking-widest text-muted-foreground">
-                <th className="py-2 pr-3 font-normal">#</th>
-                <th className="py-2 pr-3 font-normal">TEAM</th>
-                <th className="py-2 pr-3 text-right font-normal">LOCKS</th>
-                <th className="py-2 text-right font-normal">PTS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {board.rows.map((r) => (
-                <tr
-                  key={`${r.rank}-${r.name}`}
-                  className={`border-t border-white/10 ${r.you ? "text-brand-light" : "text-white/80"}`}
-                >
-                  <td className="py-2 pr-3">{r.rank}</td>
-                  <td className="max-w-[12rem] truncate py-2 pr-3">
-                    {r.name}
-                    {r.you && " (you)"}
-                  </td>
-                  <td className="py-2 pr-3 text-right">{r.locks}</td>
-                  <td className="py-2 text-right">{r.score}</td>
+          <div className="max-h-[26rem] overflow-y-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-[#0a0a0a]">
+                <tr className="retro text-[8px] tracking-widest text-muted-foreground">
+                  <th className="py-2 pr-2 font-normal">#</th>
+                  <th className="py-2 pr-2 font-normal">TEAM</th>
+                  <th className="py-2 pr-2 text-right font-normal">LOCKS</th>
+                  <th className="py-2 text-right font-normal">PTS</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {board.rows.map((r) => {
+                  // Nothing captured, no hint: no place on the board yet.
+                  const unranked = r.locks === 0 && r.score === 0;
+                  return (
+                    <tr
+                      key={`${r.rank}-${r.name}`}
+                      className={`border-t border-white/10 ${r.you ? "bg-brand/[0.08] text-brand-light" : unranked ? "text-white/40" : "text-white/80"}`}
+                    >
+                      <td className="py-2 pr-2 tabular-nums">
+                        {unranked ? "–" : r.rank}
+                      </td>
+                      <td className="max-w-[9rem] truncate py-2 pr-2">
+                        {r.name}
+                        {r.you && " (you)"}
+                      </td>
+                      <td className="py-2 pr-2 text-right tabular-nums">
+                        {r.locks}
+                      </td>
+                      <td className="py-2 text-right tabular-nums">
+                        {r.score}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </Panel>
-    </>
+    </div>
+  );
+}
+
+function Tag({
+  children,
+  tone = "plain",
+}: {
+  children: React.ReactNode;
+  tone?: "plain" | "hint";
+}) {
+  return (
+    <span
+      className={`retro border px-1.5 py-0.5 text-[7px] tracking-widest ${tone === "hint" ? "border-[#facc15]/40 text-[#facc15]" : "border-white/15 text-muted-foreground"}`}
+    >
+      {children}
+    </span>
   );
 }

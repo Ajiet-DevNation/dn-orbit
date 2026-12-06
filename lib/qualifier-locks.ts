@@ -26,11 +26,11 @@ export const LOCKS: readonly LockMeta[] = [
   },
   {
     n: 2,
-    slug: "docking-window",
-    title: "DOCKING WINDOW",
+    slug: "docking-codes",
+    title: "DOCKING CODES",
     points: 150,
     answer: "flag",
-    teaser: "Fire the clamps when the port lines up. Five in a row.",
+    teaser: "Crack VAULT's 4-colour clamp code in 8 guesses.",
   },
   {
     n: 3,
@@ -38,7 +38,7 @@ export const LOCKS: readonly LockMeta[] = [
     title: "STATIC ON CHANNEL 9",
     points: 200,
     answer: "word",
-    teaser: "Something repeats on VAULT's radio, in beeps.",
+    teaser: "Something repeats on VAULT's radio, in beeps. It sounds off.",
   },
   {
     n: 4,
@@ -104,8 +104,8 @@ export function normalizeAnswer(raw: string): string {
 
 // ── Shared PRNG ──────────────────────────────────────────────────────────────
 
-/** Small seeded PRNG (mulberry32): the browser and the server replay the
- *  same docking run from one seed. Not for secrets. */
+/** Small seeded PRNG (mulberry32). Not secret on its own: the server seeds
+ *  it from an HMAC (lib/qualifier.ts teamRand). */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

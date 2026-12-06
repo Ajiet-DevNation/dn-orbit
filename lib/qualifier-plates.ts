@@ -1,6 +1,8 @@
 // Lock 4, Tombaugh's Plates: two photos of the same sky, six objects moved
-// between them. Read left to right, the cells holding them spell a word. The
-// server draws both PNGs per team; the page draws the lettered grid on top.
+// between them. Read left to right, the cells holding them spell a word. Five
+// variable stars flicker between the plates without moving: decoys for anyone
+// who counts every blinking dot. The server draws both PNGs per team; the
+// page draws the lettered grid on top.
 
 import { deflateSync } from "node:zlib";
 import { pick, randInt } from "./qualifier-locks";
@@ -12,6 +14,7 @@ export const GRID_ROWS = 6;
 const CELL_W = PLATE_W / GRID_COLS;
 const CELL_H = PLATE_H / GRID_ROWS;
 const STARS = 450;
+const FLICKERS = 5;
 /** Movers keep this far from cell edges, so none sits on a grid line. */
 const CELL_MARGIN = 16;
 
@@ -95,12 +98,25 @@ export interface Mover {
   b: { x: number; y: number };
 }
 
+/** A variable star: same spot on both plates, very different brightness. */
+export interface Flicker {
+  col: number;
+  row: number;
+  x: number;
+  y: number;
+  /** Peak brightness on plate A and on plate B. */
+  a: number;
+  b: number;
+}
+
 export interface Plates {
   word: string;
   /** Corner letter of each cell, row by row (GRID_COLS per row). */
   letters: string[];
   /** Left to right; their cells' letters spell `word`. */
   movers: Mover[];
+  /** Decoys: they blink in place, so their cells spell nothing. */
+  flickers: Flicker[];
   stars: Star[];
   /** Seeds for each plate's own jitter and noise. */
   noise: { a: number; b: number };
@@ -171,10 +187,36 @@ export function makePlates(rand: () => number): Plates {
     letters[m.row * GRID_COLS + m.col] = word[i];
   });
 
+  const used = new Set(movers.map((m) => m.row * GRID_COLS + m.col));
+  const flickers: Flicker[] = [];
+  while (flickers.length < FLICKERS) {
+    const cell = randInt(rand, 0, GRID_COLS * GRID_ROWS - 1);
+    if (used.has(cell)) continue;
+    const col = cell % GRID_COLS;
+    const row = Math.floor(cell / GRID_COLS);
+    const p = inCell(rand, col, row);
+    const nearMover = movers.some((m) =>
+      [m.a, m.b].some((q) => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 < 24 ** 2),
+    );
+    if (nearMover || !far(p, stars, 8)) continue;
+    used.add(cell);
+    const bright = randInt(rand, 190, 230);
+    const dim = randInt(rand, 40, 60);
+    const brightOnA = rand() < 0.5;
+    flickers.push({
+      col,
+      row,
+      ...p,
+      a: brightOnA ? bright : dim,
+      b: brightOnA ? dim : bright,
+    });
+  }
+
   return {
     word,
     letters,
     movers,
+    flickers,
     stars,
     noise: {
       a: Math.floor(rand() * 2 ** 32),
@@ -221,6 +263,14 @@ export function platePixels(
       px,
       { x: p.x, y: p.y, b: 150, r: 1.5, tint: [1, 1, 1] },
       150 * (0.85 + noise() * 0.3),
+    );
+  }
+  for (const f of plates.flickers) {
+    const b = which === "a" ? f.a : f.b;
+    drawStar(
+      px,
+      { x: f.x, y: f.y, b, r: 1.6, tint: [1, 1, 1] },
+      b * (0.9 + noise() * 0.2),
     );
   }
   for (let k = 0; k < 2500; k++) {

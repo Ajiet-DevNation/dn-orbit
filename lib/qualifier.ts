@@ -6,6 +6,7 @@
 // code shows how each lock works but never what any team's answer is.
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { type Code, makeCode } from "./qualifier-docking";
 import {
   type LockNo,
   lockByNo,
@@ -23,10 +24,10 @@ const MIN_SECRET_LEN = 32;
  *  hintCost) before the hint route sends it. */
 export const LOCK_HINTS: Record<LockNo, string> = {
   1: "Invisible ink still takes up space. Try selecting the empty line.",
-  2: "Don't watch the port. Watch the spot just before the shuttle, and press when the port reaches it. You have more time than you think.",
-  3: "Short beep = dot, long beep = dash. The message starts with VVV, which is ...- ...- ...-. Use it to check you're reading it right.",
-  4: "Press BLINK and don't look at any one star. Look at the whole plate: your eye catches the ones that jump. Then read their cell letters from left to right.",
-  5: "Start with cat readme.txt. grep WORD logs searches every log at once. ls -a shows hidden files.",
+  2: "LOCKED + LOOSE tells you how many of your 4 colours are in the code at all. Find the 4 colours first, then swap two clamps at a time and watch LOCKED.",
+  3: "VAULT wired its key backwards: every short beep should be long, and every long beep short. VVV (...- ...- ...-) arrives as ---. ---. ---. Flip every beep, then decode.",
+  4: "A star that only gets brighter or dimmer has not moved. Count only the 6 dots that jump to a new spot, then read their cell letters from left to right.",
+  5: "grep MAINTENANCE logs lists every shift code and its day. ls -a shows the hidden folder; its note says which day lock.enc was written. Use the last code set before that day.",
 };
 
 /** The signing secret. Throws, naming the variable, when it's missing. */
@@ -132,6 +133,15 @@ export function platesFor(key: string, teamId: string): Plates {
   return makePlates(teamRand(key, teamId, "plates"));
 }
 
+/** Lock 2's secret for one run: only the server can work it out. */
+export function dockingCodeFor(
+  key: string,
+  teamId: string,
+  seed: number,
+): Code {
+  return makeCode(teamRand(key, teamId, `dock|${seed}`));
+}
+
 export function terminalFor(key: string, teamId: string): TerminalWorld {
   return makeTerminalWorld(teamRand(key, teamId, "term"));
 }
@@ -159,12 +169,12 @@ export function answerMatches(expected: string, typed: string): boolean {
   );
 }
 
-// ── Docking run tokens ───────────────────────────────────────────────────────
+// ── Docking run tokens (lock 2) ─────────────────────────────────────────────────
 
 export interface RunToken {
   /** Team id. */
   t: string;
-  /** Docking seed. */
+  /** Run seed: with the secret, it decides the run's code. */
   s: number;
   /** Issued at, epoch ms. */
   at: number;
@@ -218,7 +228,8 @@ export interface TeamResult {
 
 export interface Ranked extends TeamResult {
   score: number;
-  /** When the team reached its score; null with no captures. */
+  /** When the team reached its score (last capture or hint); null with
+   *  neither. */
   lastAt: Date | null;
   rank: number;
 }
@@ -240,9 +251,13 @@ export function rankTeams(teams: TeamResult[]): Ranked[] {
     const score =
       t.solves.reduce((s, x) => s + x.points, 0) -
       t.hints.reduce((s, h) => s + h.cost, 0);
-    const lastAt = t.solves.length
-      ? new Date(Math.max(...t.solves.map((s) => s.solvedAt.getTime())))
-      : null;
+    // A hint lowers the score too, so a late one moves when the team
+    // reached it.
+    const times = [
+      ...t.solves.map((s) => s.solvedAt.getTime()),
+      ...t.hints.map((h) => h.takenAt.getTime()),
+    ];
+    const lastAt = times.length ? new Date(Math.max(...times)) : null;
     return { ...t, score, lastAt, rank: 0 };
   });
   const key = (t: (typeof scored)[number]) =>
