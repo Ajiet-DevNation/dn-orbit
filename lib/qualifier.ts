@@ -6,6 +6,7 @@
 // code shows how each lock works but never what any team's answer is.
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { type Boarding, makeBoarding } from "./qualifier-boarding";
 import { type Code, makeCode } from "./qualifier-docking";
 import {
   type LockNo,
@@ -15,7 +16,7 @@ import {
   pick,
   randInt,
 } from "./qualifier-locks";
-import { makePlates, type Plates } from "./qualifier-plates";
+import { makeOrrery, type Orrery } from "./qualifier-orrery";
 import { makeTerminalWorld, type TerminalWorld } from "./qualifier-terminal";
 
 const MIN_SECRET_LEN = 32;
@@ -23,10 +24,10 @@ const MIN_SECRET_LEN = 32;
 /** Kept off the browser bundle: a hint is paid for (lib/qualifier-locks.ts
  *  hintCost) before the hint route sends it. */
 export const LOCK_HINTS: Record<LockNo, string> = {
-  1: "Invisible ink still takes up space. Try selecting the empty line.",
+  1: "Select the empty lines to read the invisible ink. That flight code is scrambled: read the barcode (wide bar = 1, thin bar = 0, 5 bars per letter, A = 1) to get a 5-letter key, then undo a Vigenère cipher with it.",
   2: "LOCKED + LOOSE tells you how many of your 4 colours are in the code at all. Find the 4 colours first, then swap two clamps at a time and watch LOCKED.",
   3: "VAULT wired its key backwards: every short beep should be long, and every long beep short. VVV (...- ...- ...-) arrives as ---. ---. ---. Flip every beep, then decode.",
-  4: "A star that only gets brighter or dimmer has not moved. Count only the 6 dots that jump to a new spot, then read their cell letters from left to right.",
+  4: "Each moon is back on the launch line every p ticks, its own fixed number. Log the first tick each one is on the line and how many ticks until it's back. You want the first tick that fits all four at once: the Chinese remainder theorem.",
   5: "grep MAINTENANCE logs lists every shift code and its day. ls -a shows the hidden folder; its note says which day lock.enc was written. Use the last code set before that day.",
 };
 
@@ -129,8 +130,12 @@ export function morseFor(key: string, teamId: string) {
   return { text: `VVV CODE ${word} ${num}`, answer: `${word}${num}` };
 }
 
-export function platesFor(key: string, teamId: string): Plates {
-  return makePlates(teamRand(key, teamId, "plates"));
+export function boardingFor(key: string, teamId: string): Boarding {
+  return makeBoarding(teamRand(key, teamId, "boarding"));
+}
+
+export function orreryFor(key: string, teamId: string): Orrery {
+  return makeOrrery(teamRand(key, teamId, "orrery"));
 }
 
 /** Lock 2's secret for one run: only the server can work it out. */
@@ -149,10 +154,12 @@ export function terminalFor(key: string, teamId: string): TerminalWorld {
 /** The team's answer to a lock, as the player would type it. */
 export function answerFor(key: string, teamId: string, lock: LockNo): string {
   switch (lock) {
+    case 1:
+      return `DN{${boardingFor(key, teamId).plain}}`;
     case 3:
       return morseFor(key, teamId).answer;
     case 4:
-      return platesFor(key, teamId).word;
+      return String(orreryFor(key, teamId).answer);
     default:
       return flagFor(key, teamId, lock);
   }

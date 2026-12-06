@@ -1,12 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import {
-  flagFor,
-  LOCK_HINTS,
-  platesFor,
-  qualifierSecret,
-} from "@/lib/qualifier";
+import { boardingFor, LOCK_HINTS, qualifierSecret } from "@/lib/qualifier";
 import {
   hintCost,
   type LockNo,
@@ -14,7 +9,7 @@ import {
   windowState,
 } from "@/lib/qualifier-locks";
 import { MORSE_CHART } from "@/lib/qualifier-morse";
-import { GRID_COLS } from "@/lib/qualifier-plates";
+import { MAX_TICK, MOON_NAMES } from "@/lib/qualifier-orrery";
 import {
   currentPlayer,
   currentQualifier,
@@ -25,7 +20,7 @@ import { Countdown } from "../Countdown";
 import { FlagForm } from "../FlagForm";
 import { Panel, QualifierShell, VaultLine } from "../QualifierShell";
 import { DockingCodes } from "./DockingCodes";
-import { PlatesLock } from "./PlatesLock";
+import { OrreryLock } from "./OrreryLock";
 import { RadioLock } from "./RadioLock";
 import { TerminalLock } from "./TerminalLock";
 
@@ -39,10 +34,10 @@ const STORY: Record<
   { vault: string; story: string[]; device: string; format: string }
 > = {
   1: {
-    vault: "BOARDING PASS ISSUED. TRY NOT TO LOSE IT.",
+    vault: "BOARDING PASS ISSUED. THE CODE ON IT IS... MOSTLY CORRECT.",
     story: [
-      "Your boarding pass is ready. VAULT printed the flight code in invisible ink, because of course it did.",
-      "Find the flight code and submit it.",
+      "Your boarding pass is ready. VAULT printed the flight code in invisible ink, because of course it did. Then it scrambled the code, so the one you find will not work.",
+      "VAULT never throws a key away. Find the real flight code and submit it.",
     ],
     device: "BOARDING PASS",
     format: "FLAG · DN{...}",
@@ -66,13 +61,13 @@ const STORY: Record<
     format: "WORD + NUMBER, LIKE COMET381",
   },
   4: {
-    vault: "THOSE ARE JUST STARS. SOME TWINKLE. NOTHING TO SEE.",
+    vault: "THE GATE OPENS WHEN THE MOONS AGREE. THEY RARELY DO.",
     story: [
-      "In 1930, Clyde Tombaugh found Pluto by blinking between two photos of the same sky taken days apart. Stars stay still. Anything that moves is not a star.",
-      "VAULT hid 6 moving objects on your plates, plus a few variable stars that brighten and dim but never move. Find the 6 that move, read the letter in each one's cell from left to right, and submit the 6 letters. VAULT's code words are made up, but you can say them out loud, like BOKETA.",
+      "VAULT's launch gate is wired to its orrery: four moons round a sun. Every tick, each moon jumps a fixed number of slots round its own ring. Its jumps are big, so it never looks like a smooth orbit.",
+      `The gate opens on the first tick after 0 when all four moons sit on the launch line, straight up, at the same time. The orrery only shows ticks 0 to ${MAX_TICK}, and that tick is much later. Submit the tick number.`,
     ],
-    device: "PLATE VIEWER",
-    format: "6-LETTER CODE WORD, LIKE BOKETA",
+    device: "ORRERY",
+    format: "A TICK NUMBER, LIKE 48213",
   },
   5: {
     vault: "THIS TERMINAL IS FOR AUTHORIZED STAFF. YOU ARE NOT STAFF.",
@@ -149,17 +144,12 @@ export default async function LockPage({
           {lock.n === 1 && (
             <BoardingPass
               team={player.team.name}
-              flag={flagFor(key, teamId, 1)}
+              code={boardingFor(key, teamId).scrambled}
             />
           )}
           {lock.n === 2 && <DockingCodes />}
           {lock.n === 3 && <RadioLock chart={MORSE_CHART} />}
-          {lock.n === 4 && (
-            <PlatesLock
-              letters={platesFor(key, teamId).letters}
-              cols={GRID_COLS}
-            />
-          )}
+          {lock.n === 4 && <OrreryLock maxTick={MAX_TICK} moons={MOON_NAMES} />}
           {lock.n === 5 && <TerminalLock />}
         </Panel>
 
@@ -178,8 +168,12 @@ export default async function LockPage({
   );
 }
 
-/** Lock 1: the flight code is printed in the card's own colour. */
-function BoardingPass({ team, flag }: { team: string; flag: string }) {
+const INK =
+  "font-mono text-sm text-[#e9e3d1] selection:bg-[#7c3aed] selection:text-white";
+
+/** Lock 1: the scrambled code and VAULT's note are printed in the card's
+ *  own colour; the key is in the barcode, drawn on the server. */
+function BoardingPass({ team, code }: { team: string; code: string }) {
   const row = "flex flex-col gap-1";
   const label = "retro text-[8px] tracking-widest text-black/50";
   const value = "retro text-[11px] text-black";
@@ -203,8 +197,18 @@ function BoardingPass({ team, flag }: { team: string; flag: string }) {
       </div>
       <div className={`${row} col-span-2 sm:col-span-3`}>
         <span className={label}>FLIGHT CODE</span>
-        <span className="font-mono text-sm text-[#e9e3d1] selection:bg-[#7c3aed] selection:text-white">
-          {flag}
+        <span className={INK}>{`DN{${code}}`}</span>
+      </div>
+      <div className={`${row} col-span-2 sm:col-span-3`}>
+        {/* biome-ignore lint/performance/noImgElement: drawn per team on the server */}
+        <img
+          src="/api/ctf/qualifier/barcode"
+          alt="Barcode"
+          className="h-auto w-full"
+          draggable={false}
+        />
+        <span className={INK}>
+          VAULT SCRAMBLED YOUR CODE. THE KEY IS IN THE BARS.
         </span>
       </div>
     </div>

@@ -37,7 +37,7 @@ export function FlagForm({
   hint: takenHint,
 }: {
   lock: number;
-  kind: "flag" | "word";
+  kind: "flag" | "word" | "number";
   /** What to type, e.g. "6-LETTER WORD". */
   format: string;
   hintCost: number;
@@ -114,6 +114,7 @@ export function FlagForm({
           spellCheck={false}
           maxLength={200}
           placeholder={kind === "flag" ? "DN{...}" : "Type the answer"}
+          inputMode={kind === "number" ? "numeric" : undefined}
           aria-invalid={!!error}
           onChange={(e) => {
             setAnswer(e.target.value);
