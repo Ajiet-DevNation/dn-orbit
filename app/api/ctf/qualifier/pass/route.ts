@@ -41,10 +41,11 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
 
-  // Per team, shared across instances: 10 tries per 10 minutes.
+  // Per team, shared across instances. Right answers count too (one per
+  // device), so leave room for a big team's typos at the start.
   const tries = await rateLimitDb(
     `qual-pass:${player.team.id}`,
-    10,
+    20,
     TRIES_WINDOW_MS,
   );
   if (!tries.ok) return tooManyRequests(tries);
