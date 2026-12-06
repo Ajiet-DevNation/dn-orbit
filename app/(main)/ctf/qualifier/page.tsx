@@ -27,12 +27,13 @@ const IST = new Intl.DateTimeFormat("en-IN", {
 
 const RULES = [
   "Play as a team. Any member can capture a lock for the whole team.",
-  "Flags look like DN{...}. Some locks want a word instead: the lock says which.",
+  "Flags look like DN{...}. Some locks want a word or a number instead: the lock says which.",
   "Your puzzles and flags are made for your team only. Another team's answer won't work for you.",
   "Any tool is allowed: Google, calculators, online decoders, AI.",
   "Don't attack this website. No lock needs it, and a team that does is out.",
   "Each lock has one hint. It costs 20% of that lock's points.",
   "Wrong answers cost nothing, up to 10 tries a minute per lock.",
+  "Hints and tries are shared by your whole team. A hint one member takes costs the team, and every member's tries count toward the same limits.",
   "Ties go to the team that reached its score first.",
 ];
 
