@@ -6,6 +6,7 @@ import { parseFormSchema } from "@/lib/forms";
 import { proposeShortlist, rankTeams, yearGroup } from "@/lib/qualifier";
 import { windowState } from "@/lib/qualifier-locks";
 import { loadResults } from "@/lib/qualifier-results";
+import { invitedIds } from "@/lib/qualifier-send";
 import { canAccessAdmin } from "@/lib/roles";
 import {
   answerMix,
@@ -154,17 +155,32 @@ export default async function AdminEventRosterPage({
       ? await db.qualifier.findUnique({ where: { eventId: id } })
       : null;
   let qualifierRows: QualifierRow[] = [];
+  let invites = { total: 0, sent: 0 };
   if (qualifier && teamConfig) {
-    const ranked = rankTeams(await loadResults(id));
+    const loaded = await loadResults(id, { years: true });
+    // Test teams are ranked apart: they never take a real team's place.
+    const real = rankTeams(loaded.filter((t) => !t.isTest));
+    const tests = rankTeams(loaded.filter((t) => t.isTest));
     const proposal = proposeShortlist(
-      ranked,
+      real,
       qualifier.seats,
       teamConfig.minSize,
     );
-    const decisions = new Map(event.teams.map((t) => [t.id, t.decision]));
-    qualifierRows = ranked.map((t) => ({
+    const [members, done] = await Promise.all([
+      db.registration.findMany({
+        where: { eventId: id, team: { isTest: false } },
+        select: { id: true },
+      }),
+      invitedIds(),
+    ]);
+    invites = {
+      total: members.length,
+      sent: members.filter((m) => done.has(m.id)).length,
+    };
+    qualifierRows = [...real, ...tests].map((t) => ({
       teamId: t.id,
       name: t.name,
+      isTest: t.isTest,
       group: yearGroup(t.years),
       rank: t.rank,
       score: t.score,
@@ -172,8 +188,8 @@ export default async function AdminEventRosterPage({
       hints: t.hints.length,
       lastAt: t.lastAt?.toISOString() ?? null,
       size: t.size,
-      proposal: proposal.get(t.id) ?? "waitlisted",
-      decision: decisions.get(t.id) ?? null,
+      proposal: t.isTest ? null : (proposal.get(t.id) ?? null),
+      decision: t.decision,
     }));
   }
 
@@ -206,6 +222,14 @@ export default async function AdminEventRosterPage({
           eventId={event.id}
           rows={qualifierRows}
           seats={qualifier.seats}
+          window={{
+            startsAt: qualifier.startsAt.toISOString(),
+            endsAt: qualifier.endsAt.toISOString(),
+            locks: qualifier.locks,
+            testStartsAt: qualifier.testStartsAt?.toISOString() ?? null,
+            testEndsAt: qualifier.testEndsAt?.toISOString() ?? null,
+          }}
+          invites={invites}
           state={windowState(qualifier)}
           windowLabel={`${IST.format(qualifier.startsAt)} – ${IST.format(qualifier.endsAt)} IST`}
         />

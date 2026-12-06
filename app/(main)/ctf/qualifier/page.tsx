@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PixelArrow } from "@/components/ui/PixelIcons";
-import { LOCKS, TOTAL_POINTS, windowState } from "@/lib/qualifier-locks";
+import {
+  LOCKS,
+  TOTAL_POINTS,
+  teamWindow,
+  teamWindowState,
+} from "@/lib/qualifier-locks";
 import { currentPlayer, currentQualifier } from "@/lib/qualifier-player";
 import { boardFor } from "@/lib/qualifier-results";
 import { Countdown } from "./Countdown";
@@ -32,7 +37,7 @@ const RULES = [
   "Any tool is allowed: Google, calculators, online decoders, AI.",
   "Don't attack this website. No lock needs it, and a team that does is out.",
   "Each lock has one hint. It costs 20% of that lock's points.",
-  "Wrong answers cost nothing, up to 10 tries a minute per lock.",
+  "Wrong answers cost nothing, up to 10 tries a minute and 40 an hour per lock.",
   "Hints and tries are shared by your whole team. A hint one member takes costs the team, and every member's tries count toward the same limits.",
   "Ties go to the team that reached its score first.",
 ];
@@ -53,8 +58,12 @@ export default async function QualifierHub({
       </QualifierShell>
     );
 
-  const state = windowState(q);
   const player = await currentPlayer(q.eventId);
+  // A test team sees the window open from now until the real end.
+  const isTest = !!player?.team?.isTest;
+  const state = teamWindowState(q, isTest);
+  // The countdowns follow the team's own window.
+  const win = teamWindow(q, isTest);
   const locks = LOCKS.filter((l) => q.locks.includes(l.n));
   const windowLabel = `${IST.format(q.startsAt)} to ${IST.format(q.endsAt)} IST`;
   const registerHref = `/events/${q.eventId}/register`;
@@ -120,16 +129,28 @@ export default async function QualifierHub({
         </Chip>
         {state === "before" && (
           <Chip>
-            <Countdown to={q.startsAt.toISOString()} label="OPENS IN" />
+            <Countdown
+              to={(win.startsAt ?? q.startsAt).toISOString()}
+              label="OPENS IN"
+            />
           </Chip>
         )}
         {state === "open" && (
           <Chip>
-            <Countdown to={q.endsAt.toISOString()} label="CLOSES IN" />
+            <Countdown to={win.endsAt.toISOString()} label="CLOSES IN" />
           </Chip>
         )}
       </div>
-      {team.size < q.teamConfig.minSize && (
+      {team.isTest && (
+        <p className="border-2 border-[#facc15]/40 bg-[#facc15]/[0.06] p-3 text-xs leading-relaxed text-[#facc15]">
+          TEST TEAM.{" "}
+          {win.startsAt
+            ? `Your test window is ${IST.format(win.startsAt)} to ${IST.format(win.endsAt)} IST.`
+            : "You can play any time until the real window ends."}{" "}
+          Other teams don&apos;t see you on the board, and you are never picked.
+        </p>
+      )}
+      {team.size < q.teamConfig.minSize && !team.isTest && (
         <p className="text-xs text-[#facc15]">
           Your team has {team.size} of the {q.teamConfig.minSize} members it
           needs to be picked. You can still play; bring teammates in before
@@ -168,11 +189,14 @@ export default async function QualifierHub({
       {state === "closed" && (
         <Panel>
           <VaultLine>
-            PERIMETER RESEALED. VAULT WILL REVIEW YOUR FILE.
+            {board.announced
+              ? "THE LAUNCH LIST IS OUT. CHECK THE BOARD."
+              : "PERIMETER RESEALED. VAULT WILL REVIEW YOUR FILE."}
           </VaultLine>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            The qualifier is over. Every member of your team gets the result by
-            email.
+            {board.announced
+              ? "The qualifier is over. Shortlisted teams are marked on the board below, and every member of a picked or waitlisted team has an email."
+              : "The qualifier is over. Results come by email."}
           </p>
         </Panel>
       )}

@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { auth } from "./auth";
 import { db } from "./db";
 import { passProofOk, qualifierSecret } from "./qualifier";
-import { type WindowState, windowState } from "./qualifier-locks";
+import { teamWindowState, type WindowState } from "./qualifier-locks";
 import {
   myRegistrationWhere,
   parseRegCookie,
@@ -23,6 +23,8 @@ export interface QualifierInfo {
   seats: number;
   locks: number[];
   teamConfig: TeamConfig;
+  testStartsAt: Date | null;
+  testEndsAt: Date | null;
 }
 
 /** The live qualifier (one at a time), or null when none is set up or its
@@ -52,13 +54,15 @@ export async function currentQualifier(): Promise<QualifierInfo | null> {
     seats: q.seats,
     locks: q.locks,
     teamConfig,
+    testStartsAt: q.testStartsAt,
+    testEndsAt: q.testEndsAt,
   };
 }
 
 export interface Player {
   registrationId: string;
   name: string;
-  team: { id: string; name: string; size: number } | null;
+  team: { id: string; name: string; size: number; isTest: boolean } | null;
   /** This device gave the team password (lib/qualifier.ts teamPassword). */
   unlocked: boolean;
 }
@@ -94,6 +98,7 @@ export async function currentPlayer(eventId: string): Promise<Player | null> {
         select: {
           id: true,
           name: true,
+          isTest: true,
           _count: { select: { members: true } },
         },
       },
@@ -104,7 +109,12 @@ export async function currentPlayer(eventId: string): Promise<Player | null> {
     registrationId: reg.id,
     name: reg.name,
     team: reg.team
-      ? { id: reg.team.id, name: reg.team.name, size: reg.team._count.members }
+      ? {
+          id: reg.team.id,
+          name: reg.team.name,
+          size: reg.team._count.members,
+          isTest: reg.team.isTest,
+        }
       : null,
     unlocked:
       !!reg.team &&
@@ -132,11 +142,6 @@ export async function playContext(
 ): Promise<{ ok: true; ctx: PlayContext } | { ok: false; res: Response }> {
   const q = await currentQualifier();
   if (!q) return { ok: false, res: refuse(404, "No qualifier is running") };
-  const state = windowState(q);
-  if (state === "before")
-    return { ok: false, res: refuse(403, "The qualifier hasn't started") };
-  if (state === "closed" && !opts.allowClosed)
-    return { ok: false, res: refuse(403, "The qualifier is over") };
   const player = await currentPlayer(q.eventId);
   if (!player)
     return {
@@ -145,6 +150,12 @@ export async function playContext(
     };
   if (!player.team)
     return { ok: false, res: refuse(403, "You're not in a team") };
+  // A test team plays in its own window (lib/qualifier-locks.ts teamWindow).
+  const state = teamWindowState(q, player.team.isTest);
+  if (state === "before")
+    return { ok: false, res: refuse(403, "The qualifier hasn't started") };
+  if (state === "closed" && !opts.allowClosed)
+    return { ok: false, res: refuse(403, "The qualifier is over") };
   if (!player.unlocked)
     return {
       ok: false,

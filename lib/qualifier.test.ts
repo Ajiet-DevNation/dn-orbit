@@ -41,6 +41,8 @@ import {
   mulberry32,
   normalizeAnswer,
   TOTAL_POINTS,
+  teamWindow,
+  teamWindowState,
   windowState,
 } from "./qualifier-locks";
 import {
@@ -58,6 +60,12 @@ import {
   orreryPixels,
 } from "./qualifier-orrery";
 import { encodePng } from "./qualifier-png";
+import {
+  invitedId,
+  inviteFor,
+  inviteSummary,
+  testSubject,
+} from "./qualifier-send";
 import {
   caesar,
   isUnlockAttempt,
@@ -600,6 +608,40 @@ describe("ranking", () => {
   });
 });
 
+describe("test team window", () => {
+  const q = {
+    startsAt: new Date("2026-12-08T15:30:00Z"),
+    endsAt: new Date("2026-12-09T18:29:59Z"),
+  };
+  it("lets a test team play before the window, never after it", () => {
+    const early = new Date("2026-12-06T10:00:00Z");
+    expect(windowState(q, early)).toBe("before");
+    expect(teamWindowState(q, false, early)).toBe("before");
+    expect(teamWindowState(q, true, early)).toBe("open");
+    const late = new Date("2026-12-10T00:00:00Z");
+    expect(teamWindowState(q, true, late)).toBe("closed");
+    expect(teamWindowState(q, false, late)).toBe("closed");
+  });
+
+  it("keeps a test team to its own rehearsal window when one is set", () => {
+    const t = {
+      ...q,
+      testStartsAt: new Date("2026-12-06T13:30:00Z"),
+      testEndsAt: new Date("2026-12-06T15:30:00Z"),
+    };
+    const at = (iso: string) => new Date(iso);
+    expect(teamWindowState(t, true, at("2026-12-06T13:00:00Z"))).toBe("before");
+    expect(teamWindowState(t, true, at("2026-12-06T14:00:00Z"))).toBe("open");
+    expect(teamWindowState(t, true, at("2026-12-06T16:00:00Z"))).toBe("closed");
+    // Real teams never see it.
+    expect(teamWindowState(t, false, at("2026-12-06T14:00:00Z"))).toBe(
+      "before",
+    );
+    expect(teamWindow(t, true).endsAt).toEqual(t.testEndsAt);
+    expect(teamWindow(q, true).startsAt).toBeNull();
+  });
+});
+
 describe("year groups", () => {
   it("takes the majority, the younger year on a tie, 4th with 3rd", () => {
     expect(yearGroup(["3rd", "3rd", "1st"])).toBe("3rd");
@@ -642,8 +684,24 @@ describe("proposeShortlist", () => {
     for (const y of ["1st", "2nd", "3rd"]) {
       for (let i = 0; i < 4; i++)
         expect(p.get(`${y}-${i}`)).toBe("shortlisted");
-      for (let i = 4; i < 6; i++) expect(p.get(`${y}-${i}`)).toBe("waitlisted");
+      // Each year's 5th team ties on points; the 3 of them are the waitlist.
+      expect(p.get(`${y}-4`)).toBe("waitlisted");
+      expect(p.get(`${y}-5`)).toBeNull();
     }
+  });
+
+  it("waitlists only the next 3 best teams; the rest get no decision", () => {
+    const teams = Array.from({ length: 20 }, (_, i) =>
+      team(`t${i}`, 900 - i * 10, ["1st", "2nd", "3rd"][i % 3]),
+    );
+    const ranked = rankTeams(teams);
+    const p = proposeShortlist(ranked, 12, 4);
+    const of = (d: string | null) =>
+      ranked.filter((t) => p.get(t.id) === d).map((t) => t.id);
+    expect(of("shortlisted")).toHaveLength(12);
+    expect(of("waitlisted")).toEqual(["t12", "t13", "t14"]);
+    expect(of(null)).toEqual(["t15", "t16", "t17", "t18", "t19"]);
+    expect(proposeShortlist(ranked, 12, 4, 0).get("t12")).toBeNull();
   });
 
   it("hands a short group's seats to the best remaining teams", () => {
@@ -673,7 +731,42 @@ describe("proposeShortlist", () => {
       12,
       4,
     );
-    expect(p.get("small")).toBe("waitlisted");
-    expect(p.get("zero")).toBe("waitlisted");
+    expect(p.get("small")).toBeNull();
+    expect(p.get("zero")).toBeNull();
+  });
+});
+
+describe("qualifier sends", () => {
+  const q = {
+    eventId: "e",
+    startsAt: new Date("2026-12-08T15:30:00Z"),
+    endsAt: new Date("2026-12-09T18:29:59Z"),
+    seats: 12,
+    event: {
+      title: "Capture The Flag 2.0",
+      eventDate: new Date("2026-12-11T11:00:00Z"),
+      location: "Room 426",
+    },
+  };
+
+  it("reads back the registration an invite row names", () => {
+    const id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    expect(invitedId(inviteSummary(id))).toBe(id);
+    expect(invitedId("Qualifier invite sent to registration x")).toBeNull();
+    expect(invitedId(`${inviteSummary(id)} extra`)).toBeNull();
+  });
+
+  it("invites carry the team's own password and the IST window", () => {
+    const m = {
+      id: "r",
+      name: "Dee",
+      email: "d@example.com",
+      team: { id: TEAM, name: "Testing" },
+    };
+    const mail = inviteFor(q, m, KEY);
+    expect(mail.text).toContain(teamPassword(KEY, TEAM));
+    expect(mail.text).not.toContain(teamPassword(KEY, OTHER));
+    expect(mail.text).toContain("8 Dec, 9:00 pm to 9 Dec, 11:59 pm IST");
+    expect(testSubject(mail.subject)).toBe(`[TEST] ${mail.subject}`);
   });
 });

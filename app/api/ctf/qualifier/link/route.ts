@@ -2,7 +2,7 @@
 // on another device. Same reply whether or not the address is registered, so
 // nobody can check who signed up.
 
-import { type NextRequest, NextResponse } from "next/server";
+import { after, type NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { SITE_URL, sendMail } from "@/lib/mail";
 import { windowState } from "@/lib/qualifier-locks";
@@ -25,7 +25,12 @@ export async function POST(req: NextRequest) {
   if (!limit.ok) return tooManyRequests(limit);
 
   const q = await currentQualifier();
-  if (!q || windowState(q) === "closed")
+  const now = new Date();
+  // Open while either window is: a test team rehearses after the real end.
+  if (
+    !q ||
+    (windowState(q, now) === "closed" && !(q.testEndsAt && now < q.testEndsAt))
+  )
     return NextResponse.json(
       { error: "The qualifier isn't running" },
       { status: 404 },
@@ -63,14 +68,18 @@ export async function POST(req: NextRequest) {
       expiresAt: new Date(Date.now() + LINK_TTL_MS),
     },
   });
-  // Always the canonical site, never the request's Host header.
-  await sendMail({
-    to: reg.email,
-    ...qualifierLinkMail({
-      name: reg.name,
-      eventTitle: q.eventTitle,
-      url: `${SITE_URL}/ctf/qualifier/link?token=${token}`,
+  // Sent after the reply: a reply that waited for Gmail would be slower for
+  // registered addresses, and give them away. Always the canonical site,
+  // never the request's Host header.
+  after(() =>
+    sendMail({
+      to: reg.email,
+      ...qualifierLinkMail({
+        name: reg.name,
+        eventTitle: q.eventTitle,
+        url: `${SITE_URL}/ctf/qualifier/link?token=${token}`,
+      }),
     }),
-  });
+  );
   return NextResponse.json(SENT, { status: 202 });
 }

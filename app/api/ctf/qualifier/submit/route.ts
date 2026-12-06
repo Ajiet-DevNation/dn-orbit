@@ -10,8 +10,11 @@ import { tooManyRequests } from "@/lib/rate-limit";
 import { rateLimitDb } from "@/lib/rate-limit-db";
 import { parseBody, qualifierSubmitSchema } from "@/lib/validation";
 
-// Wrong answers are free, so this is what stops guessing.
+// Wrong answers are free, so these stop guessing. The hourly cap matters
+// for lock 4, a number: 40 an hour over the whole window covers about 2% of
+// the smallest answer range.
 const TRIES_PER_MINUTE = 10;
+const TRIES_PER_HOUR = 40;
 
 export async function POST(req: Request) {
   const play = await playContext();
@@ -25,12 +28,17 @@ export async function POST(req: Request) {
   if (!lock || !lockLive(q, lock.n))
     return NextResponse.json({ error: "No such lock" }, { status: 404 });
 
-  const limit = await rateLimitDb(
-    `qual-submit:${player.team.id}:${lock.n}`,
-    TRIES_PER_MINUTE,
-    60_000,
-  );
-  if (!limit.ok) return tooManyRequests(limit);
+  for (const [label, tries, ms] of [
+    ["min", TRIES_PER_MINUTE, 60_000],
+    ["hour", TRIES_PER_HOUR, 60 * 60_000],
+  ] as const) {
+    const limit = await rateLimitDb(
+      `qual-submit-${label}:${player.team.id}:${lock.n}`,
+      tries,
+      ms,
+    );
+    if (!limit.ok) return tooManyRequests(limit);
+  }
 
   const expected = answerFor(
     qualifierSecret(),

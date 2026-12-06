@@ -1,0 +1,199 @@
+// The qualifier's emails sent from the admin panel: the invite (with the
+// team's password) and a sample of the result emails. Real sends skip test
+// teams; test sends reach only test teams and say [TEST] in the subject.
+// Shared with scripts/emailQualifierInvite.ts, so the button and the script
+// agree on who has been invited.
+
+import { db } from "./db";
+import { formatEventDateLong, formatEventTime } from "./event-format";
+import { SITE_URL, sendMail } from "./mail";
+import { qualifierSecret, teamPassword } from "./qualifier";
+import { qualifierInviteMail } from "./qualifier-mail";
+import { mailAllowed, rateLimitDb } from "./rate-limit-db";
+import { teamDecisionMail } from "./team-mail";
+import type { TeamDecision } from "./teams";
+
+/** Audit action of a sent invite; its summary names the registration. */
+export const INVITE_ACTION = "qualifier.invite.pass";
+export const inviteSummary = (registrationId: string) =>
+  `Qualifier invite sent to registration ${registrationId}`;
+const INVITED_ID = /registration ([0-9a-f-]{36})$/;
+/** The registration an invite audit row names, or null. */
+export const invitedId = (summary: string) =>
+  INVITED_ID.exec(summary)?.[1] ?? null;
+
+/** Invites sent per request: well inside a function's time limit. */
+export const INVITE_BATCH = 5;
+// Holds a member while one request emails them, so two admins pressing at
+// once can't both send. Longer than a request can run.
+const SEND_HOLD_MS = 2 * 60_000;
+
+export type SendMode = "test" | "real";
+export const testSubject = (subject: string) => `[TEST] ${subject}`;
+
+const IST = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+export interface InviteQualifier {
+  eventId: string;
+  startsAt: Date;
+  endsAt: Date;
+  seats: number;
+  event: { title: string; eventDate: Date; location: string | null };
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  email: string;
+  team: { id: string; name: string } | null;
+}
+
+/** The invite one member gets, with their team's password. */
+export function inviteFor(q: InviteQualifier, m: Member, key: string) {
+  return qualifierInviteMail({
+    name: m.name,
+    teamName: m.team?.name ?? "",
+    eventTitle: q.event.title,
+    windowLabel: `${IST.format(q.startsAt)} to ${IST.format(q.endsAt)} IST`,
+    eventLabel: [
+      formatEventDateLong(q.event.eventDate),
+      formatEventTime(q.event.eventDate),
+      q.event.location,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    seats: q.seats,
+    url: `${SITE_URL}/ctf/qualifier`,
+    password: m.team ? teamPassword(key, m.team.id) : "",
+  });
+}
+
+/** Team members of real teams, or of test teams, in sign-up order. */
+export function teamMembers(eventId: string, test: boolean) {
+  return db.registration.findMany({
+    where: { eventId, team: { isTest: test } },
+    orderBy: { registeredAt: "asc" },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      team: { select: { id: true, name: true } },
+    },
+  });
+}
+
+/** Registration ids already invited, from the audit rows sends leave. */
+export async function invitedIds(): Promise<Set<string>> {
+  const rows = await db.auditLog.findMany({
+    where: { action: INVITE_ACTION },
+    select: { summary: true },
+  });
+  return new Set(rows.flatMap((r) => invitedId(r.summary) ?? []));
+}
+
+export interface SendResult {
+  sent: number;
+  /** Couldn't be emailed now: mail cap, a mail error, or another admin's
+   *  send holding them. Pressing again retries them. */
+  failed: number;
+  /** Real sends: members still to invite after this batch. */
+  remaining: number;
+}
+
+/** Real invites: the next batch of members not invited yet, each marked
+ *  once its email goes. Safe to run again: nobody is emailed twice. */
+export async function sendRealInvites(
+  q: InviteQualifier,
+  actor: { id: string | null; name: string | null },
+  limit = INVITE_BATCH,
+): Promise<SendResult> {
+  const [members, done] = await Promise.all([
+    teamMembers(q.eventId, false),
+    invitedIds(),
+  ]);
+  const due = members.filter((m) => !done.has(m.id));
+  const key = qualifierSecret();
+  let sent = 0;
+  let failed = 0;
+  for (const m of due.slice(0, limit)) {
+    const hold = await rateLimitDb(`qual-invite-send:${m.id}`, 1, SEND_HOLD_MS);
+    if (!hold.ok || !(await mailAllowed(m.email)).ok) {
+      failed++;
+      continue;
+    }
+    if (!(await sendMail({ to: m.email, ...inviteFor(q, m, key) }))) {
+      failed++;
+      continue;
+    }
+    sent++;
+    await db.auditLog.create({
+      data: {
+        action: INVITE_ACTION,
+        summary: inviteSummary(m.id),
+        actorId: actor.id,
+        actorName: actor.name,
+      },
+    });
+  }
+  return { sent, failed, remaining: due.length - sent };
+}
+
+/** Test sends: every test-team member gets the mails `build` makes, marked
+ *  [TEST]. Nothing is recorded, so they can be sent again. */
+async function sendToTestTeams(
+  members: Member[],
+  build: (m: Member) => { subject: string; text: string; html: string }[],
+): Promise<SendResult> {
+  let sent = 0;
+  let failed = 0;
+  for (const m of members)
+    for (const mail of build(m)) {
+      const ok =
+        (await mailAllowed(m.email)).ok &&
+        (await sendMail({
+          to: m.email,
+          ...mail,
+          subject: testSubject(mail.subject),
+        }));
+      if (ok) sent++;
+      else failed++;
+    }
+  return { sent, failed, remaining: 0 };
+}
+
+export async function sendTestInvites(q: InviteQualifier) {
+  const key = qualifierSecret();
+  return sendToTestTeams(await teamMembers(q.eventId, true), (m) => [
+    inviteFor(q, m, key),
+  ]);
+}
+
+/** Both result emails, as a test team's members would get each one. */
+export async function sendTestResults(q: InviteQualifier) {
+  const members = await teamMembers(q.eventId, true);
+  const names = new Map<string, string[]>();
+  for (const m of members)
+    if (m.team) names.set(m.team.id, [...(names.get(m.team.id) ?? []), m.name]);
+  const mail = (m: Member, decision: TeamDecision) =>
+    teamDecisionMail({
+      name: m.name,
+      decision,
+      eventTitle: q.event.title,
+      date: formatEventDateLong(q.event.eventDate),
+      time: formatEventTime(q.event.eventDate),
+      location: q.event.location,
+      eventUrl: `${SITE_URL}/events/${q.eventId}/register`,
+      teamName: m.team?.name ?? "",
+      members: m.team ? (names.get(m.team.id) ?? []) : [],
+    });
+  return sendToTestTeams(members, (m) => [
+    mail(m, "shortlisted"),
+    mail(m, "waitlisted"),
+  ]);
+}

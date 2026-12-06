@@ -294,7 +294,7 @@ export interface Ranked extends TeamResult {
 }
 
 /** The team as the board saw it at `asOf` (the freeze), or live. */
-export function asOf(team: TeamResult, at: Date | null): TeamResult {
+export function asOf<T extends TeamResult>(team: T, at: Date | null): T {
   if (!at) return team;
   return {
     ...team,
@@ -305,7 +305,9 @@ export function asOf(team: TeamResult, at: Date | null): TeamResult {
 
 /** Score desc, then who got there first, then fewer hints. Equal on all
  *  three shares a rank. */
-export function rankTeams(teams: TeamResult[]): Ranked[] {
+export function rankTeams<T extends TeamResult>(
+  teams: T[],
+): (T & Omit<Ranked, keyof TeamResult>)[] {
   const scored = teams.map((t) => {
     const score =
       t.solves.reduce((s, x) => s + x.points, 0) -
@@ -359,19 +361,22 @@ export function yearGroup(years: unknown[]): YearGroup | null {
   return best;
 }
 
-export type Proposal = "shortlisted" | "waitlisted";
+export type Proposal = "shortlisted" | "waitlisted" | null;
+
+/** Teams after the shortlist that get the waiting-list email. */
+export const WAITLIST_SIZE = 3;
 
 /** Equal seats per year group from the ranking, spare seats to the best
- *  remaining teams, everyone else waitlisted. Only teams with `minSize`
- *  members and a score above 0 can take a seat. */
+ *  remaining teams; the next WAITLIST_SIZE best are waitlisted and everyone
+ *  else gets no decision (and no email). Only teams with `minSize` members
+ *  and a score above 0 can be picked. Pass real teams only, not test teams. */
 export function proposeShortlist(
   ranked: Ranked[],
   seats: number,
   minSize: number,
+  waitlist = WAITLIST_SIZE,
 ): Map<string, Proposal> {
-  const out = new Map<string, Proposal>(
-    ranked.map((t) => [t.id, "waitlisted"]),
-  );
+  const out = new Map<string, Proposal>(ranked.map((t) => [t.id, null]));
   const eligible = ranked.filter((t) => t.size >= minSize && t.score > 0);
   const perGroup = Math.floor(seats / YEAR_GROUPS.length);
   for (const g of YEAR_GROUPS)
@@ -382,11 +387,16 @@ export function proposeShortlist(
         out.set(t.id, "shortlisted");
       });
   let taken = [...out.values()].filter((p) => p === "shortlisted").length;
+  let waiting = 0;
   for (const t of eligible) {
-    if (taken >= seats) break;
     if (out.get(t.id) === "shortlisted") continue;
-    out.set(t.id, "shortlisted");
-    taken++;
+    if (taken < seats) {
+      out.set(t.id, "shortlisted");
+      taken++;
+    } else if (waiting < waitlist) {
+      out.set(t.id, "waitlisted");
+      waiting++;
+    } else break;
   }
   return out;
 }

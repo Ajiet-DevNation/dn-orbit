@@ -335,6 +335,65 @@ export const qualifierLinkSchema = z.object({
   email: z.string().trim().email().max(254),
 });
 
+const eventIdField = z.string().min(1).max(100);
+
+// Results go out for real through the roster's team decisions, one team at
+// a time; only their test sample is sent here.
+export const qualifierSendSchema = z.discriminatedUnion("kind", [
+  z.object({
+    eventId: eventIdField,
+    kind: z.literal("invite"),
+    mode: z.enum(["test", "real"]),
+  }),
+  z.object({
+    eventId: eventIdField,
+    kind: z.literal("results"),
+    mode: z.literal("test"),
+  }),
+]);
+
+export const qualifierTestTeamSchema = z.object({
+  teamId: z.string().min(1).max(100),
+  isTest: z.boolean(),
+});
+
+export const qualifierWindowSchema = z
+  .object({
+    eventId: eventIdField,
+    // Real instants with their zone: the form sends IST (+05:30).
+    startsAt: z.iso.datetime({ offset: true }),
+    endsAt: z.iso.datetime({ offset: true }),
+    seats: z.number().int().min(1).max(100),
+    locks: z
+      .array(qualifierLock)
+      .min(1)
+      .max(5)
+      .refine((l) => new Set(l).size === l.length, "Each lock once"),
+  })
+  .refine((w) => new Date(w.endsAt) > new Date(w.startsAt), {
+    message: "The end must be after the start",
+    path: ["endsAt"],
+  });
+
+export const qualifierTestWindowSchema = z
+  .object({
+    eventId: eventIdField,
+    // Both null: test teams play any time before the real end.
+    startsAt: z.iso.datetime({ offset: true }).nullable(),
+    endsAt: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .refine((w) => (w.startsAt == null) === (w.endsAt == null), {
+    message: "Set both times, or clear both",
+    path: ["endsAt"],
+  })
+  .refine(
+    (w) =>
+      w.startsAt == null ||
+      w.endsAt == null ||
+      new Date(w.endsAt) > new Date(w.startsAt),
+    { message: "The end must be after the start", path: ["endsAt"] },
+  );
+
 export const qualifierGrantSchema = z.object({
   teamId: z.string().min(1).max(100),
   lock: qualifierLock,
