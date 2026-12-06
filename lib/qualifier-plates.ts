@@ -1,5 +1,6 @@
 // Lock 4, Tombaugh's Plates: two photos of the same sky, six objects moved
-// between them. Read left to right, the cells holding them spell a word. Five
+// between them. Read left to right, the cells holding them spell a made-up
+// code word (codeWord). Five
 // variable stars flicker between the plates without moving: decoys for anyone
 // who counts every blinking dot. The server draws both PNGs per team; the
 // page draws the lettered grid on top.
@@ -18,68 +19,18 @@ const FLICKERS = 5;
 /** Movers keep this far from cell edges, so none sits on a grid line. */
 const CELL_MARGIN = 16;
 
-export const PLATE_WORDS = [
-  "PLANET",
-  "ROCKET",
-  "COMETS",
-  "ORBITS",
-  "GALAXY",
-  "NEBULA",
-  "METEOR",
-  "SATURN",
-  "URANUS",
-  "PULSAR",
-  "QUASAR",
-  "COSMOS",
-  "ZENITH",
-  "APOGEE",
-  "GEMINI",
-  "PHOBOS",
-  "DEIMOS",
-  "LAUNCH",
-  "ROVERS",
-  "PROBES",
-  "AURORA",
-  "BEACON",
-  "CRATER",
-  "COSMIC",
-  "FUSION",
-  "HALLEY",
-  "HUBBLE",
-  "ICARUS",
-  "KEPLER",
-  "LANDER",
-  "MODULE",
-  "OXYGEN",
-  "PHOTON",
-  "SIGNAL",
-  "THRUST",
-  "VOYAGE",
-  "VECTOR",
-  "ZODIAC",
-  "ROBOTS",
-  "SENSOR",
-  "PLUTON",
-  "APOLLO",
-  "SIRIUS",
-  "GANTRY",
-  "HANGAR",
-  "LASERS",
-  "PORTAL",
-  "RELAYS",
-  "TETHER",
-  "QUANTA",
-  "PARSEC",
-  "SPIRAL",
-  "COLONY",
-  "ENGINE",
-  "HELIUM",
-  "MAGNET",
-  "BINARY",
-  "CIPHER",
-  "KERNEL",
-  "MATRIX",
-] as const;
+// Consonant, vowel, three times: BOKETA, MURIVA. Sayable, so a team knows
+// when it has read the right cells, and 512,000 of them, so a public list
+// can't be guessed through. No C, Q, W, X or Y: they read badly.
+const CONSONANTS = "BDFGHJKLMNPRSTVZ";
+const VOWELS = "AEIOU";
+
+export function codeWord(rand: () => number): string {
+  let w = "";
+  for (let i = 0; i < 3; i++)
+    w += pick(rand, [...CONSONANTS]) + pick(rand, [...VOWELS]);
+  return w;
+}
 
 interface Star {
   x: number;
@@ -146,7 +97,7 @@ function inCell(rand: () => number, col: number, row: number) {
 }
 
 export function makePlates(rand: () => number): Plates {
-  const word = pick(rand, PLATE_WORDS);
+  const word = codeWord(rand);
   const stars: Star[] = [];
   for (let i = 0; i < STARS; i++)
     stars.push(star(rand, rand() * PLATE_W, rand() * PLATE_H));

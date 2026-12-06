@@ -1,10 +1,7 @@
 // Lock 5: runs one line in the team's fake VAULT terminal. The filesystem is
 // made-up data (lib/qualifier-terminal.ts); nothing touches the real server.
-// unlock is part of the puzzle: 3 tries per 10 minutes per team, counted in
-// Postgres, so trying all four phrases on lock.enc costs a wait.
-
-const UNLOCK_TRIES = 3;
-const UNLOCK_WINDOW_MS = 10 * 60_000;
+// unlock is part of the puzzle: UNLOCK_TRIES per UNLOCK_WINDOW_MIN per team,
+// counted in Postgres, so trying all four phrases on lock.enc costs a wait.
 
 import { type NextRequest, NextResponse } from "next/server";
 import { flagFor, qualifierSecret, terminalFor } from "@/lib/qualifier";
@@ -14,6 +11,8 @@ import {
   parseCwd,
   runCommand,
   showCwd,
+  UNLOCK_TRIES,
+  UNLOCK_WINDOW_MIN,
 } from "@/lib/qualifier-terminal";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
 import { rateLimitDb } from "@/lib/rate-limit-db";
@@ -44,7 +43,7 @@ export async function POST(req: NextRequest) {
     const tries = await rateLimitDb(
       `qual-unlock:${player.team.id}`,
       UNLOCK_TRIES,
-      UNLOCK_WINDOW_MS,
+      UNLOCK_WINDOW_MIN * 60_000,
     );
     if (!tries.ok) {
       const min = Math.ceil(tries.retryAfterSeconds / 60);
