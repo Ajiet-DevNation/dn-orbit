@@ -12,6 +12,11 @@ function parts(ms: number) {
   return `${d > 0 ? `${d}D ` : ""}${pad(h)}:${pad(m)}:${pad(s % 60)}`;
 }
 
+// Past zero, refresh every few seconds until the server agrees: a device
+// clock that runs fast would otherwise sit at 00:00:00.
+const RETRY_MS = 3000;
+const MAX_RETRIES = 20;
+
 /** Ticks down to `to`; at zero the page reloads to its next state. */
 export function Countdown({ to, label }: { to: string; label: string }) {
   const router = useRouter();
@@ -19,13 +24,15 @@ export function Countdown({ to, label }: { to: string; label: string }) {
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
     setNow(Date.now());
+    let tries = 0;
     const id = setInterval(() => {
       const t = Date.now();
       setNow(t);
-      if (t >= end) {
-        clearInterval(id);
-        // A beat after zero, so the server agrees the state changed.
-        setTimeout(() => router.refresh(), 1500);
+      // First refresh a beat after zero, so the server agrees.
+      if (t >= end + 1500 + tries * RETRY_MS) {
+        tries++;
+        router.refresh();
+        if (tries >= MAX_RETRIES) clearInterval(id);
       }
     }, 1000);
     return () => clearInterval(id);

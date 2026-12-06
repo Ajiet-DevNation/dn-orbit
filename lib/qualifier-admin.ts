@@ -16,6 +16,12 @@ export async function adminTeam(teamId: string): Promise<
   | { ok: false; res: Response }
 > {
   const session = await auth();
+  // Strangers learn nothing, not even whether the team exists.
+  if (!session)
+    return {
+      ok: false,
+      res: NextResponse.json({ error: "Unauthenticated" }, { status: 401 }),
+    };
   const team = await db.eventTeam.findUnique({
     where: { id: teamId },
     select: {

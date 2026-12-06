@@ -7,12 +7,19 @@ import { db } from "@/lib/db";
 import { LOCK_HINTS } from "@/lib/qualifier";
 import { hintCost, lockByNo } from "@/lib/qualifier-locks";
 import { lockLive, playContext } from "@/lib/qualifier-player";
+import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
 import { parseBody, qualifierHintSchema } from "@/lib/validation";
 
 export async function POST(req: Request) {
   const play = await playContext();
   if (!play.ok) return play.res;
   const { q, player } = play.ctx;
+  const limit = rateLimit(
+    rateLimitKey(req, "qual-hint", player.registrationId),
+    20,
+    60_000,
+  );
+  if (!limit.ok) return tooManyRequests(limit);
 
   const parsed = await parseBody(req, qualifierHintSchema);
   if (!parsed.ok)
