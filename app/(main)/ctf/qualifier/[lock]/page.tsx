@@ -20,6 +20,7 @@ import {
   currentQualifier,
   lockLive,
 } from "@/lib/qualifier-player";
+import { UNLOCK_TRIES, UNLOCK_WINDOW_MIN } from "@/lib/qualifier-terminal";
 import { Countdown } from "../Countdown";
 import { FlagForm } from "../FlagForm";
 import { Panel, QualifierShell, VaultLine } from "../QualifierShell";
@@ -68,16 +69,16 @@ const STORY: Record<
     vault: "THOSE ARE JUST STARS. SOME TWINKLE. NOTHING TO SEE.",
     story: [
       "In 1930, Clyde Tombaugh found Pluto by blinking between two photos of the same sky taken days apart. Stars stay still. Anything that moves is not a star.",
-      "VAULT hid 6 moving objects on your plates, plus a few variable stars that brighten and dim but never move. Find the 6 that move, read the letter in each one's cell from left to right, and submit the 6-letter word.",
+      "VAULT hid 6 moving objects on your plates, plus a few variable stars that brighten and dim but never move. Find the 6 that move, read the letter in each one's cell from left to right, and submit the 6 letters. VAULT's code words are made up, but you can say them out loud, like BOKETA.",
     ],
     device: "PLATE VIEWER",
-    format: "6-LETTER WORD",
+    format: "6-LETTER CODE WORD, LIKE BOKETA",
   },
   5: {
     vault: "THIS TERMINAL IS FOR AUTHORIZED STAFF. YOU ARE NOT STAFF.",
     story: [
       "You've reached VAULT's own terminal. Somewhere inside is the override phrase that drops the Perimeter.",
-      "Find it, run unlock with it, and submit the flag VAULT prints. VAULT locks the console for 10 minutes after 3 unlock tries, so be sure first.",
+      `Find it, run unlock with it, and submit the flag VAULT prints. VAULT allows ${UNLOCK_TRIES} unlock tries every ${UNLOCK_WINDOW_MIN} minutes, so be sure first.`,
     ],
     device: "VAULT CONSOLE",
     format: "FLAG · DN{...}",

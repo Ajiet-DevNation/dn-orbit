@@ -88,15 +88,17 @@ export function TerminalLock() {
         onClick={() => field.current?.focus({ preventScroll: true })}
         className="flex h-[24rem] flex-col overflow-y-auto border-2 border-white/10 bg-black p-4 font-mono text-xs leading-relaxed text-[#4ade80] sm:h-[28rem]"
       >
-        {lines.map((l, i) => (
-          <pre
-            // biome-ignore lint/suspicious/noArrayIndexKey: an append-only log
-            key={i}
-            className={`whitespace-pre-wrap break-words ${l.kind === "in" ? "text-white" : ""}`}
-          >
-            {l.text}
-          </pre>
-        ))}
+        <div role="log" aria-live="polite">
+          {lines.map((l, i) => (
+            <pre
+              // biome-ignore lint/suspicious/noArrayIndexKey: an append-only log
+              key={i}
+              className={`whitespace-pre-wrap break-words ${l.kind === "in" ? "text-white" : ""}`}
+            >
+              {l.text}
+            </pre>
+          ))}
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -117,7 +119,7 @@ export function TerminalLock() {
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-white caret-[#4ade80] outline-none"
+            className="min-w-0 flex-1 bg-transparent text-base text-white caret-[#4ade80] outline-none sm:text-xs"
           />
           {busy && (
             <span className="shrink-0 text-white/40" aria-live="polite">
