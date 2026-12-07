@@ -1,13 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PixelArrow } from "@/components/ui/PixelIcons";
+import { WAITLIST_SIZE, YEAR_GROUPS } from "@/lib/qualifier";
 import {
+  FREEZE_MS,
+  HINT_SHARE,
   LOCKS,
-  TOTAL_POINTS,
+  TRIES_PER_HOUR,
+  TRIES_PER_MINUTE,
   teamWindow,
   teamWindowState,
 } from "@/lib/qualifier-locks";
-import { currentPlayer, currentQualifier } from "@/lib/qualifier-player";
+import {
+  currentPlayer,
+  currentQualifier,
+  type QualifierInfo,
+} from "@/lib/qualifier-player";
 import { boardFor } from "@/lib/qualifier-results";
 import { Countdown } from "./Countdown";
 import { HubClient } from "./HubClient";
@@ -30,17 +38,26 @@ const IST = new Intl.DateTimeFormat("en-IN", {
   minute: "2-digit",
 });
 
-const RULES = [
-  "Play as a team. Any member can capture a lock for the whole team.",
-  "Flags look like DN{...}. Some locks want a word or a number instead: the lock says which.",
-  "Your puzzles and flags are made for your team only. Another team's answer won't work for you.",
-  "Any tool is allowed: Google, calculators, online decoders, AI.",
-  "Don't attack this website. No lock needs it, and a team that does is out.",
-  "Each lock has one hint. It costs 20% of that lock's points.",
-  "Wrong answers cost nothing, up to 10 tries a minute and 40 an hour per lock.",
-  "Hints and tries are shared by your whole team. A hint one member takes costs the team, and every member's tries count toward the same limits.",
-  "Ties go to the team that reached its score first.",
-];
+// Every number comes from the qualifier row or the constants the API
+// enforces, so the rules can't drift from what actually happens.
+function rules(q: QualifierInfo) {
+  const perYear = Math.floor(q.seats / YEAR_GROUPS.length);
+  return [
+    "Play as a team. Any member can capture a lock for the whole team.",
+    "Flags look like DN{...}. Some locks want a word or a number instead: the lock says which.",
+    "Your puzzles and flags are made for your team only. Another team's answer won't work for you.",
+    "Any tool is allowed: Google, calculators, online decoders, AI.",
+    "Don't attack this website. No lock needs it, and a team that does is out.",
+    `Each lock has one hint. It costs ${HINT_SHARE * 100}% of that lock's points.`,
+    `Wrong answers cost nothing, up to ${TRIES_PER_MINUTE} tries a minute and ${TRIES_PER_HOUR} an hour per lock.`,
+    "Hints and tries are shared by your whole team. A hint one member takes costs the team, and every member's tries count toward the same limits.",
+    `The board freezes for the last ${FREEZE_MS / 60_000} minutes. Your own score stays live.`,
+    "Ties go to the team that reached its score first.",
+    `${q.seats} teams are picked: the top ${perYear} of each year group (4th years count with 3rd), then the best of the rest. A team is in the year most of its members are in.`,
+    `To be picked, a team needs ${q.teamConfig.minSize} members and more than 0 points. The next ${WAITLIST_SIZE} teams go on a waiting list.`,
+    "After the qualifier closes, picked and waitlisted teams get an email, and this board marks the picked teams.",
+  ];
+}
 
 export default async function QualifierHub({
   searchParams,
@@ -67,6 +84,7 @@ export default async function QualifierHub({
   const locks = LOCKS.filter((l) => q.locks.includes(l.n));
   const windowLabel = `${IST.format(q.startsAt)} to ${IST.format(q.endsAt)} IST`;
   const registerHref = `/events/${q.eventId}/register`;
+  const list = rules(q);
 
   const intro = (
     <>
@@ -164,9 +182,11 @@ export default async function QualifierHub({
     return (
       <QualifierShell title="THE PERIMETER IS SEALED" subtitle={subtitle}>
         <Panel label="RULES">
-          <Rules />
+          <Rules list={list} />
         </Panel>
-        <Panel label={`THE LOCKS · ${TOTAL_POINTS} PTS`}>
+        <Panel
+          label={`THE LOCKS · ${locks.reduce((s, l) => s + l.points, 0)} PTS`}
+        >
           {locks.map((l) => (
             <p key={l.n} className="retro text-[10px] text-white/80">
               {String(l.n).padStart(2, "0")} · {l.title} · {l.points} PTS
@@ -196,31 +216,37 @@ export default async function QualifierHub({
           <p className="text-xs leading-relaxed text-muted-foreground">
             {board.announced
               ? "The qualifier is over. Shortlisted teams are marked on the board below, and every member of a picked or waitlisted team has an email."
-              : "The qualifier is over. Results come by email."}
+              : "The qualifier is over. Picked and waitlisted teams get an email, and this board marks the picked teams."}
           </p>
         </Panel>
       )}
       <HubClient locks={locks} initial={board} open={state === "open"} />
       <details className="group border-2 border-white/10 bg-[#0a0a0a] p-5 sm:p-6">
         <summary className="retro flex cursor-pointer list-none items-center justify-between gap-3 text-[9px] tracking-widest text-muted-foreground hover:text-white">
-          RULES · {RULES.length}
+          RULES · {list.length}
           <PixelArrow
             dir="down"
             className="transition-transform group-open:rotate-[270deg]"
           />
         </summary>
-        <Rules className="mt-4" />
+        <Rules list={list} className="mt-4" />
       </details>
     </QualifierShell>
   );
 }
 
-function Rules({ className = "" }: { className?: string }) {
+function Rules({
+  list,
+  className = "",
+}: {
+  list: string[];
+  className?: string;
+}) {
   return (
     <ol
       className={`flex list-decimal flex-col gap-2 pl-5 text-xs leading-relaxed text-muted-foreground ${className}`}
     >
-      {RULES.map((r) => (
+      {list.map((r) => (
         <li key={r}>{r}</li>
       ))}
     </ol>

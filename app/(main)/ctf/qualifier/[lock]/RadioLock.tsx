@@ -20,6 +20,9 @@ export function RadioLock({ chart }: { chart: [string, string][] }) {
         <audio
           ref={audio}
           controls
+          // No download: teams decode it by ear and write it down.
+          controlsList="nodownload"
+          onContextMenu={(e) => e.preventDefault()}
           preload="none"
           src="/api/ctf/qualifier/radio"
           className="w-full"
@@ -43,13 +46,6 @@ export function RadioLock({ chart }: { chart: [string, string][] }) {
               {s}×
             </button>
           ))}
-          <a
-            href="/api/ctf/qualifier/radio"
-            download="channel-9.wav"
-            className="retro ml-auto text-[9px] text-brand-light underline underline-offset-4"
-          >
-            DOWNLOAD .WAV
-          </a>
         </div>
       </div>
       <details open className="border-2 border-white/10 p-4">

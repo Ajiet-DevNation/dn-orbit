@@ -2,7 +2,7 @@
 // qualifier invite. Backup for the admin panel's SEND REAL INVITES button:
 // both share lib/qualifier-send.ts, so nobody is invited twice between them.
 //
-// Test teams are skipped. Respects the daily mail caps.
+// Test teams are skipped.
 //
 // Each mail carries the team's password, made from QUALIFIER_SECRET. The
 // local secret must equal the one on Vercel: compare the printed secret check

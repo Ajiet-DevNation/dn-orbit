@@ -49,37 +49,36 @@ export async function POST(req: NextRequest) {
   );
   if (!perEmail.ok) return NextResponse.json(SENT, { status: 202 });
 
-  const reg = await db.registration.findFirst({
-    where: {
-      eventId: q.eventId,
-      email: { equals: email, mode: "insensitive" },
-      teamId: { not: null },
-    },
-    select: { id: true, name: true, email: true },
-  });
-  if (!reg || !(await mailAllowed(reg.email)).ok)
-    return NextResponse.json(SENT, { status: 202 });
-
-  const { token, hash } = newConfirmToken();
-  await db.qualifierLink.create({
-    data: {
-      registrationId: reg.id,
-      tokenHash: hash,
-      expiresAt: new Date(Date.now() + LINK_TTL_MS),
-    },
-  });
-  // Sent after the reply: a reply that waited for Gmail would be slower for
-  // registered addresses, and give them away. Always the canonical site,
-  // never the request's Host header.
-  after(() =>
-    sendMail({
+  // Everything that differs for a registered address runs after the reply:
+  // the lookup, the link row and the mail. Waiting on any of them would make
+  // registered addresses answer slower, and give them away. Always the
+  // canonical site, never the request's Host header.
+  after(async () => {
+    const reg = await db.registration.findFirst({
+      where: {
+        eventId: q.eventId,
+        email: { equals: email, mode: "insensitive" },
+        teamId: { not: null },
+      },
+      select: { id: true, name: true, email: true },
+    });
+    if (!reg || !(await mailAllowed(reg.email)).ok) return;
+    const { token, hash } = newConfirmToken();
+    await db.qualifierLink.create({
+      data: {
+        registrationId: reg.id,
+        tokenHash: hash,
+        expiresAt: new Date(Date.now() + LINK_TTL_MS),
+      },
+    });
+    await sendMail({
       to: reg.email,
       ...qualifierLinkMail({
         name: reg.name,
         eventTitle: q.eventTitle,
         url: `${SITE_URL}/ctf/qualifier/link?token=${token}`,
       }),
-    }),
-  );
+    });
+  });
   return NextResponse.json(SENT, { status: 202 });
 }
