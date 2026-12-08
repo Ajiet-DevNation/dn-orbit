@@ -10,8 +10,10 @@ import { toast } from "@/components/ui/8bit-toast";
 import { PixelArrow, PixelCheck } from "@/components/ui/PixelIcons";
 import {
   AUDIENCE_BADGE_LABELS,
+  answeredFirstYear,
   type EventAudience,
   type FormFieldDef,
+  hasFirstYearUsn,
   isFieldVisible,
   usnRequiredFor,
   validateSubmission,
@@ -22,7 +24,11 @@ import {
   type TeamChoice,
   validateTeamChoice,
 } from "@/lib/teams";
-import { AJIET_USN_MESSAGE, normalizeUsn } from "@/lib/usn";
+import {
+  AJIET_USN_MESSAGE,
+  FIRST_YEAR_ID_MESSAGE,
+  normalizeUsn,
+} from "@/lib/usn";
 import { FieldCard } from "./FieldCard";
 import { PixelFormField } from "./PixelFormField";
 import {
@@ -337,6 +343,17 @@ export function RegistrationForm({
   // Members already gave their USN at onboarding — fill it from the account and
   // lock it, so they don't have to re-type it (same as email).
   const usnLocked = isMember && !!prefill?.usn;
+  // First-years have no USN yet: once they pick first year, the field asks for
+  // their Roll No-Section. Members' IDs come from their account (as in
+  // validateSubmission).
+  const firstYear = !isMember && answeredFirstYear(schema, responses);
+  const usnHint = usnLocked
+    ? "Linked to your account."
+    : firstYear
+      ? FIRST_YEAR_ID_MESSAGE
+      : !isMember && hasFirstYearUsn(schema)
+        ? `${AJIET_USN_MESSAGE}. No USN yet? First-years: pick your year below, then enter your roll number and section here, like 014-A.`
+        : AJIET_USN_MESSAGE;
 
   return (
     <Shell title={title} meta={meta}>
@@ -435,22 +452,20 @@ export function RegistrationForm({
             {showUsn && (
               <FieldCard
                 htmlFor="reg-usn"
-                label="USN / COLLEGE ID"
+                label={firstYear ? "ROLL NO-SECTION" : "USN / COLLEGE ID"}
                 required
                 error={errors.usn}
-                description={
-                  usnLocked ? "Linked to your account." : AJIET_USN_MESSAGE
-                }
+                description={usnHint}
               >
                 <Input
                   id="reg-usn"
                   value={usn}
                   disabled={usnLocked}
-                  placeholder="e.g. 4JK24CS014"
+                  placeholder={firstYear ? "e.g. 014-A" : "e.g. 4JK24CS014"}
                   autoCapitalize="characters"
                   aria-invalid={!!errors.usn}
                   onChange={(e) => {
-                    // typed as 4jk 24 cs014, kept as 4JK24CS014
+                    // typed as 4jk 24 cs014, kept as 4JK24CS014 (014-a as 014-A)
                     setUsn(normalizeUsn(e.target.value));
                     clearError("usn");
                   }}
@@ -468,6 +483,8 @@ export function RegistrationForm({
                   onChange={(v) => {
                     setResponses((p) => ({ ...p, [f.id]: v }));
                     clearError(f.id);
+                    // the year decides which ID the USN field wants
+                    if (f.firstYearUsn) clearError("usn");
                   }}
                 />
               ) : null,
