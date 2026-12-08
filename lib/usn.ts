@@ -115,7 +115,9 @@ export function reconcileStudentId(
   branch: string | null,
 ): string {
   if (!id || !isStudentId(id, year)) return "";
-  const code =
-    year === 1 && isRollNumber(id) ? departmentCodeFor(branch) : null;
-  return code ? `${code}${id.slice(2)}` : id;
+  // isStudentId accepts loose input, so never slice the raw string: normalise
+  // first, then rewrite only the prefix.
+  const v = normalizeStudentId(id);
+  const code = year === 1 && isRollNumber(v) ? departmentCodeFor(branch) : null;
+  return code ? `${code}${v.slice(2)}` : v;
 }

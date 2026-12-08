@@ -128,4 +128,10 @@ describe("roll numbers", () => {
     expect(reconcileStudentId("4JK24CS069", 2, "CSE")).toBe("4JK24CS069");
     expect(reconcileStudentId("", 1, "CSE")).toBe("");
   });
+
+  test("reconcile normalises loose input instead of slicing it", () => {
+    expect(reconcileStudentId("cs5a", 1, "ISE")).toBe("IS-05-A");
+    expect(reconcileStudentId("CS-5-A", 1, "ISE")).toBe("IS-05-A");
+    expect(reconcileStudentId(" 4jk 24 cs069 ", 1, "CSE")).toBe("4JK24CS069");
+  });
 });
