@@ -90,6 +90,18 @@ export default async function RegisterPage({
     session.user.status === "approved" &&
     (audience === "members" || audience === "members_college");
 
+  // The form labels the ID field from the year (year 1 = roll number). The
+  // session doesn't carry it, so read it once for the prefill.
+  const memberYear =
+    isMember && session
+      ? ((
+          await db.user.findUnique({
+            where: { id: session.user.id },
+            select: { year: true },
+          })
+        )?.year ?? null)
+      : null;
+
   // This browser's registration (cookie set by the register route) or the
   // signed-in account's. Read live so team size and status are current.
   const where = myRegistrationWhere(
@@ -220,8 +232,10 @@ export default async function RegisterPage({
           ? {
               name: session.user.name ?? "",
               email: session.user.email ?? "",
-              // Members onboarded with a USN — reuse it so they don't re-enter it.
+              // Members onboarded with a USN or roll number — reuse it so they
+              // don't re-enter it.
               usn: session.user.usn ?? undefined,
+              year: memberYear,
             }
           : null
       }

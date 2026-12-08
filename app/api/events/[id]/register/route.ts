@@ -1,6 +1,5 @@
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
-import { isApproved } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { usesSecureCookies } from "@/lib/cookies";
@@ -63,8 +62,16 @@ export async function POST(req: NextRequest, { params }: Params) {
   // USN), but a signed-in approved member still registers via their identity.
   const needsMemberCheck =
     audience === "members" || audience === "members_college";
-  const approvedMember =
-    needsMemberCheck && !!session && (await isApproved(session.user.id));
+  // One lookup answers both questions: approved? and which year (year 1 means
+  // the account's ID is a roll number, not a USN).
+  const member =
+    needsMemberCheck && session
+      ? await db.user.findUnique({
+          where: { id: session.user.id },
+          select: { status: true, year: true },
+        })
+      : null;
+  const approvedMember = member?.status === "approved";
 
   if (audience === "members") {
     if (!session)
@@ -128,6 +135,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     audience,
     isMember,
     schema,
+    // A signed-in member's year comes from their account, never the form.
+    year: isMember ? (member?.year ?? undefined) : body.year,
     input,
   });
   if (!result.ok) {
