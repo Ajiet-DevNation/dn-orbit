@@ -1,7 +1,12 @@
 // Single source of truth for registration form field definitions and the
 // submission validator shared by the client renderer and the server route.
 
-import { isFirstYearId, normalizeStudentId, studentIdError } from "./usn";
+import {
+  isRollNumber,
+  isStudentId,
+  normalizeStudentId,
+  studentIdHint,
+} from "./usn";
 
 export type EventAudience =
   | "members"
@@ -96,19 +101,6 @@ export interface FormFieldDef {
   options?: string[];
   pattern?: string;
   visibleWhen?: FieldCondition;
-  /** Set on a year-of-study question. Picking `option` marks a first-year,
-   *  who has no USN yet and gives a Roll No-Section (lib/usn.ts) in the USN
-   *  field instead. Sections repeat across branches, so `branchFieldId`, the
-   *  branch question, scopes that ID in duplicate checks. No admin UI: set in
-   *  the event's script (scripts/addCtf2Event.ts); the builder keeps it. */
-  firstYearUsn?: FirstYearUsnRule;
-}
-
-export interface FirstYearUsnRule {
-  /** The year question's option that means first year, e.g. "1st". */
-  option: string;
-  /** id of the branch question. */
-  branchFieldId: string;
 }
 
 // Whether a field should be shown/validated given the current answers. A field
@@ -123,46 +115,6 @@ export function isFieldVisible(
   const v = responses[c.fieldId];
   if (Array.isArray(v)) return v.map(String).includes(c.equals);
   return v != null && String(v) === c.equals;
-}
-
-/** True when the form asks first-years for a Roll No-Section. */
-export function hasFirstYearUsn(schema: FormFieldDef[]): boolean {
-  return schema.some((f) => f.firstYearUsn);
-}
-
-/** True when the answers mark a first-year: a shown year question with the
- *  rule (see FormFieldDef.firstYearUsn) is answered with its option. */
-export function answeredFirstYear(
-  schema: FormFieldDef[],
-  responses: Record<string, unknown>,
-): boolean {
-  return schema.some(
-    (f) =>
-      f.firstYearUsn &&
-      isFieldVisible(f, responses) &&
-      responses[f.id] === f.firstYearUsn.option,
-  );
-}
-
-/**
- * The branch answer a first-year's Roll No-Section is unique within, for
- * duplicate checks: 014-A in CSE and 014-A in ECE are two students. Null for
- * a USN, which is unique college-wide, and when the form has no rule or the
- * branch answer is missing; the ID then matches on its own, which can refuse
- * a real student but never lets a duplicate in.
- */
-export function rollNoBranch(
-  schema: FormFieldDef[],
-  usn: string,
-  responses: Record<string, unknown>,
-): { fieldId: string; value: string } | null {
-  if (!isFirstYearId(usn)) return null;
-  const fieldId = schema.find((f) => f.firstYearUsn)?.firstYearUsn
-    ?.branchFieldId;
-  const value = fieldId ? responses[fieldId] : undefined;
-  return fieldId && typeof value === "string" && value
-    ? { fieldId, value }
-    : null;
 }
 
 export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
@@ -315,6 +267,8 @@ export interface ValidateArgs {
   usnPattern?: string;
   /** Signed-in approved member — exempts them from USN on the combined tier. */
   isMember?: boolean;
+  /** Year of study, 1–4. Year 1 asks for a roll number instead of a USN. */
+  year?: number;
   input: SubmissionInput;
 }
 
@@ -349,28 +303,21 @@ export function validateSubmission(args: ValidateArgs): ValidateResult {
   else if (email.length > MAX_EMAIL_LEN || !EMAIL_RE.test(email))
     errors.email = "Enter a valid email";
 
-  const src = input.responses ?? {};
-
   let usn: string | undefined;
   if (usnRequiredFor(audience, !!args.isMember)) {
-    // Every audience that asks for a USN is AJIET-only, so it must be a real
-    // AJIET USN, or a Roll No-Section from a first-year, who has none yet. A
-    // member's comes from their account (a USN, checked at onboarding), so
-    // only a typed one can be a first-year's. Stored uppercase without
-    // spaces, however it was typed.
-    const firstYear = !args.isMember && answeredFirstYear(schema, src);
+    // Every audience that asks for an ID is AJIET-only: a USN, or a roll
+    // number when the registrant says they are in year 1. Stored uppercase,
+    // however it was typed.
     usn = normalizeStudentId(input.usn ?? "");
-    const idError = studentIdError(usn, firstYear);
+    if (!args.isMember && args.year == null) errors.year = "Select your year";
     if (!usn) {
-      errors.usn = firstYear
-        ? "Roll No-Section is required"
-        : "USN / College ID is required";
+      errors.usn = "USN / College ID is required";
     } else if (usn.length > MAX_USN_LEN) {
       errors.usn = "USN is too long";
-    } else if (idError) {
-      errors.usn = idError;
+    } else if (!isStudentId(usn, args.year)) {
+      errors.usn = studentIdHint(args.year);
     } else if (
-      !firstYear &&
+      !isRollNumber(usn) && // a roll number has no USN pattern to satisfy
       args.usnPattern &&
       isSafePattern(args.usnPattern)
     ) {
@@ -384,6 +331,7 @@ export function validateSubmission(args: ValidateArgs): ValidateResult {
     }
   }
 
+  const src = input.responses ?? {};
   for (const f of schema) {
     // A field hidden by an unmet condition isn't required and its (stale)
     // answer is dropped — keeps branching forms from blocking on questions the

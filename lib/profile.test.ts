@@ -85,3 +85,46 @@ test("USN is stored uppercase without spaces; non-AJIET USN refused", () => {
   expect(bad.ok).toBe(false);
   if (!bad.ok) expect(bad.error).toContain("AJIET USN");
 });
+
+test("year 1 stores the roll number, padded and uppercase", () => {
+  const r = parseProfileForm(
+    "member",
+    form({ ...student, year: "1", usn: "cs5a" }),
+  );
+  expect(r.ok).toBe(true);
+  if (!r.ok || r.faculty) return;
+  expect(r.data.usn).toBe("CS-05-A");
+});
+
+test("year 1 rejects a roll number from another department", () => {
+  const r = parseProfileForm(
+    "member",
+    form({ ...student, year: "1", usn: "IC-43-C" }),
+  );
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error).toContain("CS-");
+});
+
+test("year 1 still accepts an already-issued USN", () => {
+  const r = parseProfileForm("member", form({ ...student, year: "1" }));
+  expect(r.ok).toBe(true);
+});
+
+test("year 2 rejects a roll number", () => {
+  const r = parseProfileForm(
+    "member",
+    form({ ...student, year: "2", usn: "CS-14-A" }),
+  );
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error).toContain("AJIET USN");
+});
+
+test("MCA year 1 gets a roll number too", () => {
+  const r = parseProfileForm(
+    "member",
+    form({ ...student, branch: "MCA", year: "1", usn: "MC-7-B" }),
+  );
+  expect(r.ok).toBe(true);
+  if (!r.ok || r.faculty) return;
+  expect(r.data.usn).toBe("MC-07-B");
+});

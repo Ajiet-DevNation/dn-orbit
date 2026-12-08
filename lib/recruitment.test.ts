@@ -53,78 +53,6 @@ describe("recruitmentApplicationSchema", () => {
     if (!r.success) expect(fieldErrors(r.error).usn).toBeDefined();
   });
 
-  test("year 1 takes a Roll No-Section, stored padded", () => {
-    const r = recruitmentApplicationSchema.safeParse({
-      ...valid,
-      year: "1",
-      usn: " 14-a ",
-    });
-    expect(r.success).toBe(true);
-    if (r.success) expect(r.data.usn).toBe("014-A");
-  });
-
-  test("year 1 refuses a USN", () => {
-    const r = recruitmentApplicationSchema.safeParse({
-      ...valid,
-      year: "1",
-      usn: "4JK24CS069",
-    });
-    expect(r.success).toBe(false);
-    if (!r.success)
-      expect(fieldErrors(r.error).usn).toContain("roll number and section");
-  });
-
-  test("year 1 rule covers the 2-year courses too", () => {
-    const r = recruitmentApplicationSchema.safeParse({
-      ...valid,
-      branch: "MCA",
-      year: "1",
-      usn: "007-B",
-    });
-    expect(r.success).toBe(true);
-  });
-
-  test("years 2 to 4 refuse a Roll No-Section", () => {
-    for (const year of ["2", "3", "4"]) {
-      const r = recruitmentApplicationSchema.safeParse({
-        ...valid,
-        year,
-        usn: "014-A",
-      });
-      expect(r.success).toBe(false);
-      if (!r.success) expect(fieldErrors(r.error).usn).toContain("AJIET USN");
-    }
-  });
-
-  test("the USN error shows alongside other field errors", () => {
-    const r = recruitmentApplicationSchema.safeParse({
-      ...valid,
-      name: "",
-      year: "1",
-      usn: "4JK24CS069",
-    });
-    expect(r.success).toBe(false);
-    if (!r.success) {
-      const errors = fieldErrors(r.error);
-      expect(errors.name).toBeDefined();
-      expect(errors.usn).toBeDefined();
-    }
-  });
-
-  test("no USN error until a year is picked", () => {
-    const r = recruitmentApplicationSchema.safeParse({
-      ...valid,
-      year: "",
-      usn: "014-A",
-    });
-    expect(r.success).toBe(false);
-    if (!r.success) {
-      const errors = fieldErrors(r.error);
-      expect(errors.year).toBeDefined();
-      expect(errors.usn).toBeUndefined();
-    }
-  });
-
   test("rejects an about over 150 words", () => {
     const r = recruitmentApplicationSchema.safeParse({
       ...valid,
@@ -192,9 +120,42 @@ describe("branch years", () => {
       const ok = recruitmentApplicationSchema.safeParse({
         ...valid,
         branch,
-        year: "2",
+        year: "1",
       });
       expect(ok.success).toBe(true);
     }
+  });
+});
+
+describe("first-year application", () => {
+  test("year 1 stores a padded roll number", () => {
+    const r = recruitmentApplicationSchema.safeParse({
+      ...valid,
+      year: "1",
+      branch: "ISE",
+      usn: "is 43 c",
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.usn).toBe("IS-43-C");
+  });
+
+  test("year 1 rejects a roll number from another department", () => {
+    const r = recruitmentApplicationSchema.safeParse({
+      ...valid,
+      year: "1",
+      branch: "CSE",
+      usn: "IC-43-C",
+    });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(fieldErrors(r.error).usn).toContain("CS-");
+  });
+
+  test("year 2 rejects a roll number", () => {
+    const r = recruitmentApplicationSchema.safeParse({
+      ...valid,
+      usn: "CS-14-A",
+    });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(fieldErrors(r.error).usn).toContain("AJIET USN");
   });
 });

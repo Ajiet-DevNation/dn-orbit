@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import { BRANCHES } from "./recruitment";
 import {
   AJIET_USN_MESSAGE,
   AJIET_USN_REGEX,
-  FIRST_YEAR_ID_MESSAGE,
+  departmentCodeFor,
   isAjietUsn,
-  isFirstYearId,
+  isRollNumber,
+  isStudentId,
   normalizeStudentId,
   normalizeUsn,
-  studentIdError,
+  reconcileStudentId,
+  studentIdHint,
+  studentIdLabel,
 } from "./usn";
 
 describe("isAjietUsn", () => {
@@ -71,63 +75,63 @@ describe("normalizeUsn", () => {
   });
 });
 
-describe("normalizeStudentId", () => {
-  test("pads a first-year roll number to 3 digits", () => {
-    expect(normalizeStudentId("14-A")).toBe("014-A");
-    expect(normalizeStudentId("1-b")).toBe("001-B");
-    expect(normalizeStudentId(" 014 - a ")).toBe("014-A");
-    expect(normalizeStudentId("120-C")).toBe("120-C");
+describe("roll numbers", () => {
+  test("normalises a loosely typed roll number to CS-05-A", () => {
+    expect(normalizeStudentId("cs 5 a")).toBe("CS-05-A");
+    expect(normalizeStudentId("CS5A")).toBe("CS-05-A");
+    expect(normalizeStudentId("cs-05-a")).toBe("CS-05-A");
+    expect(normalizeStudentId("CS-14-A")).toBe("CS-14-A");
   });
 
-  test("leaves a USN as normalizeUsn does", () => {
-    expect(normalizeStudentId(" 4jk 24 cs014")).toBe("4JK24CS014");
+  test("leaves a USN exactly as normalizeUsn does", () => {
+    expect(normalizeStudentId(" 4jk24ci123")).toBe("4JK24CI123");
   });
 
-  test("leaves anything else unpadded", () => {
-    expect(normalizeStudentId("1234-A")).toBe("1234-A");
-    expect(normalizeStudentId("14A")).toBe("14A");
-  });
-});
-
-describe("isFirstYearId", () => {
-  test("accepts roll 1 to 999 with a one-letter section", () => {
-    expect(isFirstYearId("014-A")).toBe(true);
-    expect(isFirstYearId("14-a")).toBe(true);
-    expect(isFirstYearId("1-Z")).toBe(true);
-    expect(isFirstYearId("999-B")).toBe(true);
-    expect(isFirstYearId(" 07 - c ")).toBe(true);
+  test("isRollNumber accepts the padded shape only", () => {
+    expect(isRollNumber("CS-14-A")).toBe(true);
+    expect(isRollNumber("CS-5-A")).toBe(true); // padded before the test
+    expect(isRollNumber("CS-145-A")).toBe(false);
+    expect(isRollNumber("CS-14-AA")).toBe(false);
+    expect(isRollNumber("4JK24CS014")).toBe(false);
+    expect(isRollNumber("")).toBe(false);
   });
 
-  test("rejects roll 0", () => {
-    expect(isFirstYearId("000-A")).toBe(false);
-    expect(isFirstYearId("0-A")).toBe(false);
+  test("isStudentId: year 1 takes a roll number or an issued USN", () => {
+    expect(isStudentId("CS-14-A", 1)).toBe(true);
+    expect(isStudentId("4JK24CS014", 1)).toBe(true);
+    expect(isStudentId("CS-14-A", 2)).toBe(false);
+    expect(isStudentId("4JK24CS014", 2)).toBe(true);
+    expect(isStudentId("CS-14-A", null)).toBe(false);
   });
 
-  test("rejects malformed IDs", () => {
-    expect(isFirstYearId("1000-A")).toBe(false); // 4-digit roll
-    expect(isFirstYearId("014-AB")).toBe(false); // 2-letter section
-    expect(isFirstYearId("014-1")).toBe(false); // digit section
-    expect(isFirstYearId("014A")).toBe(false); // no hyphen
-    expect(isFirstYearId("A-014")).toBe(false); // swapped
-    expect(isFirstYearId("014/A")).toBe(false);
-    expect(isFirstYearId("-A")).toBe(false);
-    expect(isFirstYearId("4JK24CS014")).toBe(false);
-    expect(isFirstYearId("")).toBe(false);
-    expect(isFirstYearId(null)).toBe(false);
-    expect(isFirstYearId(undefined)).toBe(false);
-  });
-});
-
-describe("studentIdError", () => {
-  const now = new Date("2026-12-01T00:00:00Z");
-
-  test("first-years need a Roll No-Section, not a USN", () => {
-    expect(studentIdError("014-A", true, now)).toBeNull();
-    expect(studentIdError("4JK26CS014", true, now)).toBe(FIRST_YEAR_ID_MESSAGE);
+  test("every branch has a two-letter code", () => {
+    for (const b of BRANCHES)
+      expect(departmentCodeFor(b)).toMatch(/^[A-Z]{2}$/);
+    expect(departmentCodeFor("CSD")).toBe("CD");
+    expect(departmentCodeFor("not-a-branch")).toBeNull();
+    expect(departmentCodeFor(null)).toBeNull();
   });
 
-  test("other years need an AJIET USN, not a Roll No-Section", () => {
-    expect(studentIdError("4JK24CS014", false, now)).toBeNull();
-    expect(studentIdError("014-A", false, now)).toBe(AJIET_USN_MESSAGE);
+  test("label and hint follow the year", () => {
+    expect(studentIdLabel(1)).toBe("ROLL NUMBER");
+    expect(studentIdLabel(2)).toBe("USN");
+    expect(studentIdHint(1, "ISE")).toContain("IS-14-A");
+    expect(studentIdHint(1)).toContain("CS-14-A"); // no branch known
+    expect(studentIdHint(2)).toBe(AJIET_USN_MESSAGE);
+  });
+
+  test("reconcile rewrites the prefix, drops an ID that no longer fits", () => {
+    expect(reconcileStudentId("CS-14-A", 1, "ICB")).toBe("IC-14-A");
+    expect(reconcileStudentId("CS-14-A", 2, "CSE")).toBe("");
+    expect(reconcileStudentId("CS-14-A", 1, "CSE")).toBe("CS-14-A");
+    expect(reconcileStudentId("4JK24CS069", 1, "CSE")).toBe("4JK24CS069");
+    expect(reconcileStudentId("4JK24CS069", 2, "CSE")).toBe("4JK24CS069");
+    expect(reconcileStudentId("", 1, "CSE")).toBe("");
+  });
+
+  test("reconcile normalises loose input instead of slicing it", () => {
+    expect(reconcileStudentId("cs5a", 1, "ISE")).toBe("IS-05-A");
+    expect(reconcileStudentId("CS-5-A", 1, "ISE")).toBe("IS-05-A");
+    expect(reconcileStudentId(" 4jk 24 cs069 ", 1, "CSE")).toBe("4JK24CS069");
   });
 });

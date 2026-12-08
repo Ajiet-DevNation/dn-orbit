@@ -6,7 +6,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { type FormFieldDef, rollNoBranch } from "@/lib/forms";
 import type { TeamConfig } from "@/lib/teams";
 
 export type RegistrationData = {
@@ -31,31 +30,7 @@ export type InsertOutcome =
     };
 
 const DUPLICATE_EMAIL = "This email is already registered for this event";
-export const DUPLICATE_USN =
-  "This USN or Roll No-Section is already registered for this event";
-
-/**
- * Registrations by the same student: the same USN, or the same first-year
- * Roll No-Section in the same branch, since sections repeat across branches
- * (lib/forms.ts rollNoBranch).
- */
-export function sameStudentWhere(
-  usn: string,
-  schema: FormFieldDef[],
-  responses: Prisma.InputJsonValue,
-): Prisma.RegistrationWhereInput {
-  const branch = rollNoBranch(
-    schema,
-    usn,
-    responses as Record<string, unknown>,
-  );
-  return {
-    usn: { equals: usn, mode: "insensitive" },
-    ...(branch
-      ? { responses: { path: [branch.fieldId], equals: branch.value } }
-      : {}),
-  };
-}
+const DUPLICATE_USN = "This USN is already registered for this event";
 
 /**
  * Insert a registration if there is room and it isn't a duplicate.
@@ -67,13 +42,11 @@ export function sameStudentWhere(
  * transaction: a plain insert, no pooled connection held open.
  *
  * A lock-queue timeout (Prisma P2028) is rethrown for the caller to answer.
- * `schema` is the event's form, which says how a first-year's ID is matched.
  */
 export async function insertRegistration(
   data: RegistrationData,
   capacity: number | null,
   teamConfig: TeamConfig | null,
-  schema: FormFieldDef[],
 ): Promise<InsertOutcome> {
   try {
     if (capacity == null && !teamConfig) {
@@ -98,7 +71,7 @@ export async function insertRegistration(
           const dupe = await tx.registration.findFirst({
             where: {
               eventId: data.eventId,
-              ...sameStudentWhere(data.usn, schema, data.responses),
+              usn: { equals: data.usn, mode: "insensitive" },
             },
             select: { id: true },
           });
@@ -166,5 +139,5 @@ export const CONFIRM_NOTICES: Record<string, string> = {
   busy: "Registration is busy right now. Open the link from your email again in a moment.",
   full: "Sorry, the event filled up before you confirmed.",
   email: "This email is already registered for this event.",
-  usn: `${DUPLICATE_USN}.`,
+  usn: "This USN is already registered for this event.",
 };

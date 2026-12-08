@@ -34,39 +34,90 @@ export function isAjietUsn(
   return yy >= FIRST_YEAR && yy <= now.getUTCFullYear() % 100;
 }
 
-// First-years get their USN only after joining, so until then they give their
-// class roll number and section instead: `<roll>-<section>`, like 014-A. The
-// roll is 1–3 digits (stored padded to 3), the section one letter. Sections
-// repeat across branches, so this ID is unique only within one branch.
-const FIRST_YEAR_ID_REGEX = /^(\d{1,3})-([A-Z])$/;
+// ── First-year roll numbers ──────────────────────────────────────────────────
+//
+// A first year has no USN yet, so the forms ask for their college roll number
+// instead: department code, two-digit roll, section (`CS-14-A`). Both shapes
+// share the `usn` column, so they share one normaliser and one predicate.
 
-export const FIRST_YEAR_ID_MESSAGE =
-  "First-years: enter your roll number and section, like 014-A";
+// Two-letter department codes freshmen write in their roll number. Keys are
+// the BRANCHES values (lib/recruitment.ts); a test keeps the two in sync, so
+// adding a branch without a code cannot silently become `undefined-14-A`.
+export const DEPARTMENT_CODES: Record<string, string> = {
+  CSE: "CS",
+  ISE: "IS",
+  AIML: "CI",
+  AIDS: "AD",
+  ICB: "IC",
+  ECE: "EC",
+  MECH: "ME",
+  CIVIL: "CV",
+  CSD: "CD",
+  MCA: "MC",
+  MBA: "MB",
+};
 
-/** A student ID as it is stored: a USN normalized as usual, and a first-year
- *  Roll No-Section also padded to 3 digits (14-a → 014-A), so one student
- *  can't get past a duplicate check by typing it two ways. */
-export function normalizeStudentId(id: string): string {
-  const v = normalizeUsn(id);
-  const m = FIRST_YEAR_ID_REGEX.exec(v);
-  return m ? `${m[1].padStart(3, "0")}-${m[2]}` : v;
-}
-
-/** True for a well-formed first-year Roll No-Section, roll 1 to 999.
- *  Case, spaces and missing leading zeros are ignored. */
-export function isFirstYearId(id: string | null | undefined): boolean {
-  if (!id) return false;
-  const m = FIRST_YEAR_ID_REGEX.exec(normalizeStudentId(id));
-  return !!m && Number(m[1]) > 0;
-}
-
-/** Why a student ID is refused, or null when it is valid. A first-year must
- *  give a Roll No-Section, everyone else an AJIET USN. */
-export function studentIdError(
-  id: string,
-  firstYear: boolean,
-  now: Date = new Date(),
+export function departmentCodeFor(
+  branch: string | null | undefined,
 ): string | null {
-  if (firstYear) return isFirstYearId(id) ? null : FIRST_YEAR_ID_MESSAGE;
-  return isAjietUsn(id, now) ? null : AJIET_USN_MESSAGE;
+  return branch ? (DEPARTMENT_CODES[branch] ?? null) : null;
+}
+
+export const ROLL_NUMBER_REGEX = /^[A-Z]{2}-\d{2}-[A-Z]$/;
+
+// Loose input, one canonical output: "cs5a", "CS 5 a" and "CS-5-A" all
+// become "CS-05-A". A USN never matches (it starts with a digit), so it
+// passes through unchanged.
+const ROLL_LOOSE = /^([A-Z]{2})-?(\d{1,2})-?([A-Z])$/;
+
+export function normalizeStudentId(id: string): string {
+  const v = id.replace(/\s+/g, "").toUpperCase();
+  const m = ROLL_LOOSE.exec(v);
+  return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3]}` : v;
+}
+
+export function isRollNumber(id: string | null | undefined): boolean {
+  if (!id) return false;
+  return ROLL_NUMBER_REGEX.test(normalizeStudentId(id));
+}
+
+/** Year 1 asks for a roll number, but an already-issued USN is still valid
+ *  (see the design doc: an existing first year must keep saving). */
+export function isStudentId(
+  id: string | null | undefined,
+  year: number | null | undefined,
+): boolean {
+  if (!id) return false;
+  return year === 1 ? isRollNumber(id) || isAjietUsn(id) : isAjietUsn(id);
+}
+
+export function studentIdLabel(year: number | null | undefined): string {
+  return year === 1 ? "ROLL NUMBER" : "USN";
+}
+
+export function studentIdHint(
+  year: number | null | undefined,
+  branch: string | null | undefined = null,
+): string {
+  if (year !== 1) return AJIET_USN_MESSAGE;
+  const code = departmentCodeFor(branch);
+  return code
+    ? `Enter your roll number, like ${code}-14-A (department, roll, section)`
+    : "Enter your roll number, like CS-14-A (department initials, roll, section)";
+}
+
+/** What the ID field keeps when the year or branch changes: a roll number's
+ *  prefix follows the new branch, and an ID that no longer fits the new year
+ *  is cleared so a stale shape is never submitted. */
+export function reconcileStudentId(
+  id: string,
+  year: number | null,
+  branch: string | null,
+): string {
+  if (!id || !isStudentId(id, year)) return "";
+  // isStudentId accepts loose input, so never slice the raw string: normalise
+  // first, then rewrite only the prefix.
+  const v = normalizeStudentId(id);
+  const code = year === 1 && isRollNumber(v) ? departmentCodeFor(branch) : null;
+  return code ? `${code}${v.slice(2)}` : v;
 }

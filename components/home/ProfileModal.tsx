@@ -23,6 +23,13 @@ import { toast } from "@/components/ui/8bit-toast";
 import { PixelModal } from "@/components/ui/PixelModal";
 import { BRANCHES, isValidYear, yearsFor } from "@/lib/recruitment";
 import { isRole, ROLE_LABELS } from "@/lib/roles";
+import {
+  departmentCodeFor,
+  normalizeStudentId,
+  reconcileStudentId,
+  studentIdHint,
+  studentIdLabel,
+} from "@/lib/usn";
 import { githubAvatarAt } from "@/lib/utils";
 import { LeetCodeConnect } from "./LeetCodeConnect";
 
@@ -75,11 +82,21 @@ export function ProfileModal({
   const [year, setYear] = useState(profile.year ? String(profile.year) : "");
   const [lcUsername, setLcUsername] = useState(profile.lcUsername);
   const [bio, setBio] = useState(profile.bio);
+  const yearNum = year ? Number(year) : null;
 
   // switching to a 2-year course drops a year it doesn't have
   const pickBranch = (b: string) => {
+    const nextYear = year && !isValidYear(b, Number(year)) ? "" : year;
     setBranch(b);
-    if (year && !isValidYear(b, Number(year))) setYear("");
+    setYear(nextYear);
+    // A roll number's department prefix follows the branch; an ID that no
+    // longer fits the year is cleared rather than saved stale.
+    setUsn((u) => reconcileStudentId(u, nextYear ? Number(nextYear) : null, b));
+  };
+
+  const pickYear = (y: string) => {
+    setYear(y);
+    setUsn((u) => reconcileStudentId(u, Number(y), branch));
   };
 
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -223,26 +240,15 @@ export function ProfileModal({
             </div>
 
             {!isFaculty && (
-              <>
-                <div className="grid gap-2">
-                  <Label htmlFor="pm-usn">USN</Label>
-                  <Input
-                    id="pm-usn"
-                    value={usn}
-                    onChange={(e) => setUsn(e.target.value)}
-                  />
-                </div>
-
-                <div className="grid gap-2">
-                  <Label htmlFor="pm-lc">LEETCODE</Label>
-                  <LeetCodeConnect
-                    id="pm-lc"
-                    value={lcUsername}
-                    onChange={setLcUsername}
-                    placeholder="your_lc_handle"
-                  />
-                </div>
-              </>
+              <div className="grid gap-2">
+                <Label htmlFor="pm-lc">LEETCODE</Label>
+                <LeetCodeConnect
+                  id="pm-lc"
+                  value={lcUsername}
+                  onChange={setLcUsername}
+                  placeholder="your_lc_handle"
+                />
+              </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -266,7 +272,7 @@ export function ProfileModal({
               {!isFaculty && (
                 <div className="grid gap-2">
                   <Label htmlFor="pf-year">YEAR</Label>
-                  <Select value={year} onValueChange={setYear}>
+                  <Select value={year} onValueChange={pickYear}>
                     <SelectTrigger id="pf-year">
                       <SelectValue placeholder="SELECT" />
                     </SelectTrigger>
@@ -281,6 +287,27 @@ export function ProfileModal({
                 </div>
               )}
             </div>
+
+            {!isFaculty && (
+              <div className="grid gap-2">
+                <Label htmlFor="pm-usn">{studentIdLabel(yearNum)}</Label>
+                <Input
+                  id="pm-usn"
+                  value={usn}
+                  placeholder={
+                    yearNum === 1
+                      ? `${departmentCodeFor(branch) ?? "CS"}-14-A`
+                      : "4JK24CS014"
+                  }
+                  onChange={(e) => setUsn(normalizeStudentId(e.target.value))}
+                />
+                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                  {yearNum === 1
+                    ? studentIdHint(1, branch)
+                    : "4JK, admission year, course, 3 digits"}
+                </p>
+              </div>
+            )}
 
             <div className="grid gap-2">
               <Label htmlFor="pm-bio">BIO</Label>
@@ -355,7 +382,7 @@ export function ProfileModal({
         <p className="text-[12px] leading-relaxed text-muted-foreground">
           {isFaculty
             ? "Your name, department and bio will be updated."
-            : "Your name, USN, branch, year, LeetCode handle and bio will be updated."}
+            : "Your name, college ID, branch, year, LeetCode handle and bio will be updated."}
         </p>
       </PixelModal>
     </>

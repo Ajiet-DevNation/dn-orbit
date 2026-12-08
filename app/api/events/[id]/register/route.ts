@@ -1,6 +1,5 @@
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
-import { isApproved } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth";
 import { usesSecureCookies } from "@/lib/cookies";
@@ -8,7 +7,6 @@ import { db } from "@/lib/db";
 import { registrationClosed } from "@/lib/event-order";
 import {
   type EventAudience,
-  type FormFieldDef,
   parseFormSchema,
   validateSubmission,
 } from "@/lib/forms";
@@ -17,7 +15,6 @@ import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
 import { mailAllowed, rateLimitDb } from "@/lib/rate-limit-db";
 import {
-  DUPLICATE_USN,
   type InsertOutcome,
   insertRegistration,
   isLockTimeout,
@@ -25,7 +22,6 @@ import {
   PENDING_RESEND_MS,
   PENDING_TTL_MS,
   type RegistrationData,
-  sameStudentWhere,
 } from "@/lib/register";
 import { regCookieName, regCookieOptions } from "@/lib/registration-cookie";
 import { confirmRegistrationMail } from "@/lib/registration-mail";
@@ -66,8 +62,16 @@ export async function POST(req: NextRequest, { params }: Params) {
   // USN), but a signed-in approved member still registers via their identity.
   const needsMemberCheck =
     audience === "members" || audience === "members_college";
-  const approvedMember =
-    needsMemberCheck && !!session && (await isApproved(session.user.id));
+  // One lookup answers both questions: approved? and which year (year 1 means
+  // the account's ID is a roll number, not a USN).
+  const member =
+    needsMemberCheck && session
+      ? await db.user.findUnique({
+          where: { id: session.user.id },
+          select: { status: true, year: true },
+        })
+      : null;
+  const approvedMember = member?.status === "approved";
 
   if (audience === "members") {
     if (!session)
@@ -131,6 +135,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     audience,
     isMember,
     schema,
+    // A signed-in member's year comes from their account, never the form.
+    year: isMember ? (member?.year ?? undefined) : body.year,
     input,
   });
   if (!result.ok) {
@@ -166,17 +172,11 @@ export async function POST(req: NextRequest, { params }: Params) {
   };
 
   // Anonymous: nothing is saved until the address owner confirms by email.
-  if (!session)
-    return parkUntilConfirmed(event, data, teamConfig != null, schema);
+  if (!session) return parkUntilConfirmed(event, data, teamConfig != null);
 
   let outcome: InsertOutcome;
   try {
-    outcome = await insertRegistration(
-      data,
-      event.capacity,
-      teamConfig,
-      schema,
-    );
+    outcome = await insertRegistration(data, event.capacity, teamConfig);
   } catch (e) {
     if (isLockTimeout(e)) return busy();
     throw e;
@@ -230,7 +230,6 @@ async function parkUntilConfirmed(
   event: { id: string; title: string },
   data: RegistrationData,
   isTeamEvent: boolean,
-  schema: FormFieldDef[],
 ): Promise<Response> {
   const now = Date.now();
   // Expired links can never be used; clear them as we go (indexed).
@@ -247,7 +246,7 @@ async function parkUntilConfirmed(
       OR: [
         { email: data.email },
         ...(isTeamEvent && data.usn
-          ? [sameStudentWhere(data.usn, schema, data.responses)]
+          ? [{ usn: { equals: data.usn, mode: "insensitive" as const } }]
           : []),
       ],
     },
@@ -256,7 +255,7 @@ async function parkUntilConfirmed(
   if (taken) {
     const usnClash = taken.email !== data.email;
     const error = usnClash
-      ? DUPLICATE_USN
+      ? "This USN is already registered for this event"
       : "This email is already registered for this event";
     return NextResponse.json(
       { error, fields: usnClash ? { usn: error } : undefined },

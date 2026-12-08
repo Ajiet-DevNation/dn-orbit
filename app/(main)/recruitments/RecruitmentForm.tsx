@@ -38,6 +38,13 @@ import {
   yearsFor,
 } from "@/lib/recruitment";
 import { loopFrame } from "@/lib/sprite";
+import {
+  departmentCodeFor,
+  normalizeStudentId,
+  reconcileStudentId,
+  studentIdHint,
+  studentIdLabel,
+} from "@/lib/usn";
 import { cn } from "@/lib/utils";
 import { MissionProgress } from "./MissionProgress";
 import { RecruitHeaderCard, SignalBars, type Step } from "./RecruitHeaderCard";
@@ -123,13 +130,6 @@ const FIELDS: Record<
   },
 };
 
-// First-years have no USN yet, so for year 1 the USN field asks for their
-// Roll No-Section instead (lib/usn.ts).
-const FIRST_YEAR_FIELDS: typeof FIELDS = {
-  ...FIELDS,
-  usn: { ...FIELDS.usn, label: "ROLL NO-SECTION", placeholder: "e.g. 014-A" },
-};
-
 // Grouping replaces the old one-card-per-field stack: four panels, two columns.
 // `cv` marks the panel that also carries the (non-text) CV upload.
 const SECTIONS: { title: string; keys: Key[]; cv?: true }[] = [
@@ -158,6 +158,11 @@ export function RecruitmentForm({ open }: { open: boolean }) {
   const [submitting, setSubmitting] = useState(false);
   const [cv, setCv] = useState<File | null>(null);
 
+  // The ID field asks for a roll number in year 1, a USN otherwise.
+  const usnYear = values.year ? Number(values.year) : null;
+  const labelFor = (k: Key) =>
+    k === "usn" ? studentIdLabel(usnYear) : FIELDS[k].label;
+
   // Editing a field clears its error; the full check runs again on REVIEW.
   const set = (key: Key) => (v: string) => {
     setValues((p) => {
@@ -165,19 +170,25 @@ export function RecruitmentForm({ open }: { open: boolean }) {
       // switching to a 2-year course drops a year it doesn't have
       if (key === "branch" && p.year && !isValidYear(v, Number(p.year)))
         next.year = "";
+      // A roll number's prefix follows the branch, and an ID that no longer
+      // fits the year is cleared rather than reviewed and submitted stale.
+      if (key === "branch" || key === "year")
+        next.usn = reconcileStudentId(
+          next.usn,
+          next.year ? Number(next.year) : null,
+          next.branch,
+        );
       return next;
     });
-    // The year decides which ID the USN field wants (a branch change can
-    // clear the year), so its error goes stale with theirs.
-    const stale: string[] =
-      key === "year" || key === "branch" ? [key, "usn"] : [key];
-    setErrors((p) =>
-      stale.some((s) => s in p)
-        ? Object.fromEntries(
-            Object.entries(p).filter(([s]) => !stale.includes(s)),
-          )
-        : p,
-    );
+    setErrors((p) => {
+      const idChanged = key === "branch" || key === "year";
+      if (!(key in p) && !(idChanged && "usn" in p)) return p;
+      const next = { ...p };
+      delete next[key];
+      // A year/branch change can make a previous ID rejection stale.
+      if (idChanged) delete next.usn;
+      return next;
+    });
   };
 
   // Checked on pick so a bad file never reaches review. The server re-checks
@@ -273,7 +284,6 @@ export function RecruitmentForm({ open }: { open: boolean }) {
   };
 
   const filled = REQUIRED.filter((k) => values[k].trim()).length;
-  const fields = values.year === "1" ? FIRST_YEAR_FIELDS : FIELDS;
 
   if (step === "review") {
     // Read back what will be stored (USN uppercased, email lowercased, "@"
@@ -291,11 +301,11 @@ export function RecruitmentForm({ open }: { open: boolean }) {
                   key={k}
                   className={cn(
                     "flex flex-col gap-1",
-                    fields[k].wide && "sm:col-span-2",
+                    FIELDS[k].wide && "sm:col-span-2",
                   )}
                 >
                   <dt className={REVIEW_LABEL}>
-                    {k === "about" ? "ABOUT YOU" : fields[k].label}
+                    {k === "about" ? "ABOUT YOU" : labelFor(k)}
                   </dt>
                   <dd className="whitespace-pre-wrap break-words font-mono text-sm text-white">
                     {String(shown[k] ?? "").trim() || "—"}
@@ -396,17 +406,25 @@ export function RecruitmentForm({ open }: { open: boolean }) {
         </>
       );
     }
-    const f = fields[k];
+    const f = FIELDS[k];
     return (
       <Input
         id={id}
         type={f.type ?? "text"}
         value={values[k]}
         autoComplete={f.autoComplete}
-        placeholder={f.placeholder}
+        placeholder={
+          k === "usn" && usnYear === 1
+            ? `${departmentCodeFor(values.branch) ?? "CS"}-14-A`
+            : f.placeholder
+        }
         aria-invalid={invalid}
         aria-describedby={describedBy}
-        onChange={(e) => set(k)(e.target.value)}
+        onChange={(e) =>
+          k === "usn"
+            ? set("usn")(normalizeStudentId(e.target.value))
+            : set(k)(e.target.value)
+        }
       />
     );
   };
@@ -421,10 +439,15 @@ export function RecruitmentForm({ open }: { open: boolean }) {
                 <Field
                   key={k}
                   id={`rec-${k}`}
-                  label={fields[k].label}
-                  required={fields[k].required}
+                  label={labelFor(k)}
+                  required={FIELDS[k].required}
                   error={errors[k]}
-                  wide={fields[k].wide}
+                  wide={FIELDS[k].wide}
+                  hint={
+                    k === "usn" && usnYear === 1
+                      ? studentIdHint(1, values.branch)
+                      : undefined
+                  }
                 >
                   {control(k)}
                 </Field>
@@ -597,6 +620,7 @@ function Field({
   required,
   error,
   wide,
+  hint,
   children,
 }: {
   id: string;
@@ -604,6 +628,8 @@ function Field({
   required?: boolean;
   error?: string;
   wide?: boolean;
+  /** Helper line under the control (e.g. the roll-number format). */
+  hint?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -613,6 +639,9 @@ function Field({
         {required && <span className="text-brand-light">*</span>}
       </Label>
       {children}
+      {hint && (
+        <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>
+      )}
       {error && (
         <p id={`${id}-error`} className={FIELD_ERROR}>
           {error}

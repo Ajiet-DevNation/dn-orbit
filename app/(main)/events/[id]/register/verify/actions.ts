@@ -7,7 +7,6 @@ import { logAudit } from "@/lib/audit";
 import { usesSecureCookies } from "@/lib/cookies";
 import { db } from "@/lib/db";
 import { registrationClosed } from "@/lib/event-order";
-import { parseFormSchema } from "@/lib/forms";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import {
   hashConfirmToken,
@@ -75,7 +74,6 @@ async function confirm(eventId: string, token: string): Promise<string | null> {
       },
       event.capacity,
       parseTeamConfig(event.teamConfig),
-      parseFormSchema(event.formSchema),
     );
   } catch (e) {
     if (isLockTimeout(e)) {

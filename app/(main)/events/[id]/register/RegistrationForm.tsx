@@ -6,18 +6,24 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/8bit-button";
 import { Card } from "@/components/ui/8bit-card";
 import { Input } from "@/components/ui/8bit-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/8bit-select";
 import { toast } from "@/components/ui/8bit-toast";
 import { PixelArrow, PixelCheck } from "@/components/ui/PixelIcons";
 import {
   AUDIENCE_BADGE_LABELS,
-  answeredFirstYear,
   type EventAudience,
   type FormFieldDef,
-  hasFirstYearUsn,
   isFieldVisible,
   usnRequiredFor,
   validateSubmission,
 } from "@/lib/forms";
+import { YEARS } from "@/lib/recruitment";
 import { smoothScrollTo } from "@/lib/smooth-scroll";
 import {
   TEAM_ERROR_KEYS,
@@ -25,9 +31,10 @@ import {
   validateTeamChoice,
 } from "@/lib/teams";
 import {
-  AJIET_USN_MESSAGE,
-  FIRST_YEAR_ID_MESSAGE,
-  normalizeUsn,
+  normalizeStudentId,
+  reconcileStudentId,
+  studentIdHint,
+  studentIdLabel,
 } from "@/lib/usn";
 import { FieldCard } from "./FieldCard";
 import { PixelFormField } from "./PixelFormField";
@@ -78,7 +85,13 @@ export function RegistrationForm({
   description: string | null;
   capacityLabel: string | null;
   deadlineLabel: string | null;
-  prefill: { name: string; email: string; usn?: string } | null;
+  prefill: {
+    name: string;
+    email: string;
+    usn?: string;
+    /** From the account; year 1 means the ID above is a roll number. */
+    year?: number | null;
+  } | null;
 }) {
   const meta: EventMeta = {
     audience,
@@ -92,6 +105,10 @@ export function RegistrationForm({
   const [name, setName] = useState(prefill?.name ?? "");
   const [email, setEmail] = useState(prefill?.email ?? "");
   const [usn, setUsn] = useState(prefill?.usn ?? "");
+  // Who is registering: AJIET (non-member) answers the year question; a member
+  // is labelled from their account's year instead.
+  const [year, setYear] = useState<number | null>(prefill?.year ?? null);
+  const effectiveYear = isMember ? (prefill?.year ?? null) : year;
   const [responses, setResponses] = useState<Record<string, unknown>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Editing a field clears its error; the full check runs again on submit.
@@ -255,6 +272,7 @@ export function RegistrationForm({
       audience,
       isMember,
       schema,
+      year: effectiveYear ?? undefined,
       input: { name, email, usn, responses },
     });
     if (!local.ok) {
@@ -268,7 +286,14 @@ export function RegistrationForm({
       const res = await fetch(`/api/events/${eventId}/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, usn, responses }),
+        body: JSON.stringify({
+          name,
+          email,
+          usn,
+          // The same year validation just ran with; not stored on the row.
+          year: effectiveYear ?? undefined,
+          responses,
+        }),
       });
       // Anonymous: parked until the emailed link is confirmed.
       if (res.status === 202) {
@@ -343,17 +368,9 @@ export function RegistrationForm({
   // Members already gave their USN at onboarding — fill it from the account and
   // lock it, so they don't have to re-type it (same as email).
   const usnLocked = isMember && !!prefill?.usn;
-  // First-years have no USN yet: once they pick first year, the field asks for
-  // their Roll No-Section. Members' IDs come from their account (as in
-  // validateSubmission).
-  const firstYear = !isMember && answeredFirstYear(schema, responses);
-  const usnHint = usnLocked
-    ? "Linked to your account."
-    : firstYear
-      ? FIRST_YEAR_ID_MESSAGE
-      : !isMember && hasFirstYearUsn(schema)
-        ? `${AJIET_USN_MESSAGE}. No USN yet? First-years: pick your year below, then enter your roll number and section here, like 014-A.`
-        : AJIET_USN_MESSAGE;
+  // AJIET students are asked their year so the field can ask for a roll number
+  // instead of a USN. A member's year comes from the account instead.
+  const askYear = showUsn && !isMember;
 
   return (
     <Shell title={title} meta={meta}>
@@ -449,24 +466,63 @@ export function RegistrationForm({
               />
             </FieldCard>
 
+            {askYear && (
+              <FieldCard
+                htmlFor="reg-year"
+                label="YEAR OF STUDY"
+                required
+                error={errors.year}
+              >
+                <Select
+                  value={year == null ? "" : String(year)}
+                  onValueChange={(v) => {
+                    const next = Number(v);
+                    setYear(next);
+                    // A roll number only fits year 1; switching to a USN-only
+                    // year clears one rather than submitting a stale shape.
+                    setUsn((u) => reconcileStudentId(u, next, null));
+                    clearError("usn");
+                    clearError("year");
+                  }}
+                >
+                  <SelectTrigger id="reg-year" aria-invalid={!!errors.year}>
+                    <SelectValue placeholder="Select year" />
+                  </SelectTrigger>
+                  <SelectContent className="z-[200] dark">
+                    {YEARS.map((y) => (
+                      <SelectItem key={y} value={String(y)}>
+                        {`YEAR ${y}`}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FieldCard>
+            )}
+
             {showUsn && (
               <FieldCard
                 htmlFor="reg-usn"
-                label={firstYear ? "ROLL NO-SECTION" : "USN / COLLEGE ID"}
+                label={studentIdLabel(effectiveYear)}
                 required
                 error={errors.usn}
-                description={usnHint}
+                description={
+                  usnLocked
+                    ? "Linked to your account."
+                    : studentIdHint(effectiveYear)
+                }
               >
                 <Input
                   id="reg-usn"
                   value={usn}
                   disabled={usnLocked}
-                  placeholder={firstYear ? "e.g. 014-A" : "e.g. 4JK24CS014"}
+                  placeholder={
+                    effectiveYear === 1 ? "CS-14-A" : "e.g. 4JK24CS014"
+                  }
                   autoCapitalize="characters"
                   aria-invalid={!!errors.usn}
                   onChange={(e) => {
-                    // typed as 4jk 24 cs014, kept as 4JK24CS014 (014-a as 014-A)
-                    setUsn(normalizeUsn(e.target.value));
+                    // typed as cs 5 a or 4jk 24 cs014, kept canonical
+                    setUsn(normalizeStudentId(e.target.value));
                     clearError("usn");
                   }}
                 />
@@ -483,8 +539,6 @@ export function RegistrationForm({
                   onChange={(v) => {
                     setResponses((p) => ({ ...p, [f.id]: v }));
                     clearError(f.id);
-                    // the year decides which ID the USN field wants
-                    if (f.firstYearUsn) clearError("usn");
                   }}
                 />
               ) : null,

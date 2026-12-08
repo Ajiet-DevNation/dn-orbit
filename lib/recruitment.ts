@@ -1,10 +1,10 @@
 import { z } from "zod";
 import {
-  AJIET_USN_MESSAGE,
-  FIRST_YEAR_ID_MESSAGE,
-  isAjietUsn,
-  isFirstYearId,
+  departmentCodeFor,
+  isRollNumber,
+  isStudentId,
   normalizeStudentId,
+  studentIdHint,
 } from "./usn";
 
 // Recruitment form rules — DB-free so the /recruitments client form and the
@@ -73,81 +73,90 @@ const optional = (schema: z.ZodTypeAny) =>
     // zod 4 no longer treats a union with undefined as an optional key
     .optional();
 
-const applicationFields = z.object({
-  name: z.string().trim().min(1, "Name is required").max(100),
-  email: z.string().trim().toLowerCase().email("Enter a valid email").max(254),
-  // A USN, or a Roll No-Section for year 1: checked below, once the year
-  // is known.
-  usn: z.string().max(40).transform(normalizeStudentId),
-  branch: z.enum(BRANCHES, { message: "Select your branch" }),
-  year: z.coerce
-    .number({ message: "Select your year" })
-    .int()
-    .min(1, "Select your year")
-    .max(4),
-  whatsapp: z
-    .string()
-    .transform((v) => v.replace(/[\s-]/g, ""))
-    .refine((v) => PHONE_RE.test(v), "Enter a valid WhatsApp number"),
-  about: z
-    .string()
-    .trim()
-    .min(1, "Tell us something about yourself")
-    .max(2000)
-    .refine(
-      (v) => countWords(v) <= ABOUT_MAX_WORDS,
-      `Keep it under ${ABOUT_MAX_WORDS} words`,
+export const recruitmentApplicationSchema = z
+  .object({
+    name: z.string().trim().min(1, "Name is required").max(100),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email("Enter a valid email")
+      .max(254),
+    usn: z.string().max(40).transform(normalizeStudentId),
+    branch: z.enum(BRANCHES, { message: "Select your branch" }),
+    year: z.coerce
+      .number({ message: "Select your year" })
+      .int()
+      .min(1, "Select your year")
+      .max(4),
+    whatsapp: z
+      .string()
+      .transform((v) => v.replace(/[\s-]/g, ""))
+      .refine((v) => PHONE_RE.test(v), "Enter a valid WhatsApp number"),
+    about: z
+      .string()
+      .trim()
+      .min(1, "Tell us something about yourself")
+      .max(2000)
+      .refine(
+        (v) => countWords(v) <= ABOUT_MAX_WORDS,
+        `Keep it under ${ABOUT_MAX_WORDS} words`,
+      ),
+    githubUsername: z
+      .string()
+      .trim()
+      .regex(GITHUB_USERNAME_RE, "Enter your GitHub username, not a URL"),
+    lcUsername: z
+      .string()
+      .trim()
+      .regex(LC_USERNAME_RE, "Enter your LeetCode username, not a URL"),
+    linkedinUrl: optional(
+      z
+        .string()
+        .trim()
+        .max(300)
+        .url("Enter a full LinkedIn URL")
+        .refine(
+          (v) => /^https?:\/\/([\w-]+\.)?linkedin\.com\//i.test(v),
+          "Enter a linkedin.com URL",
+        ),
     ),
-  githubUsername: z
-    .string()
-    .trim()
-    .regex(GITHUB_USERNAME_RE, "Enter your GitHub username, not a URL"),
-  lcUsername: z
-    .string()
-    .trim()
-    .regex(LC_USERNAME_RE, "Enter your LeetCode username, not a URL"),
-  linkedinUrl: optional(
-    z
-      .string()
-      .trim()
-      .max(300)
-      .url("Enter a full LinkedIn URL")
-      .refine(
-        (v) => /^https?:\/\/([\w-]+\.)?linkedin\.com\//i.test(v),
-        "Enter a linkedin.com URL",
-      ),
-  ),
-  xHandle: optional(
-    z
-      .string()
-      .trim()
-      .transform((v) => v.replace(/^@/, ""))
-      .refine(
-        (v) => X_HANDLE_RE.test(v),
-        "Enter your X handle, e.g. @devnation",
-      ),
-  ),
-});
-
-// Runs even while other fields still have errors, so the USN error shows up
-// in the same pass as theirs.
-const usnAndYearValid = {
-  path: ["usn"],
-  when: (payload: { value: unknown }) =>
-    applicationFields.pick({ usn: true, year: true }).safeParse(payload.value)
-      .success,
-};
-
-export const recruitmentApplicationSchema = applicationFields
-  .refine((v) => isValidYear(v.branch, v.year), YEAR_FOR_BRANCH_ISSUE)
-  // First-years have no USN yet: they give a Roll No-Section instead.
-  .refine((v) => v.year !== 1 || isFirstYearId(v.usn), {
-    ...usnAndYearValid,
-    message: FIRST_YEAR_ID_MESSAGE,
+    xHandle: optional(
+      z
+        .string()
+        .trim()
+        .transform((v) => v.replace(/^@/, ""))
+        .refine(
+          (v) => X_HANDLE_RE.test(v),
+          "Enter your X handle, e.g. @devnation",
+        ),
+    ),
   })
-  .refine((v) => v.year === 1 || isAjietUsn(v.usn), {
-    ...usnAndYearValid,
-    message: AJIET_USN_MESSAGE,
+  .refine((v) => isValidYear(v.branch, v.year), YEAR_FOR_BRANCH_ISSUE)
+  // Year 1 asks for a roll number; every other year asks for the USN. A
+  // first year who already holds a USN is still accepted (design doc).
+  .superRefine((v, ctx) => {
+    if (!isStudentId(v.usn, v.year)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["usn"],
+        message: studentIdHint(v.year, v.branch),
+      });
+      return;
+    }
+    const code = departmentCodeFor(v.branch);
+    if (
+      v.year === 1 &&
+      code &&
+      isRollNumber(v.usn) &&
+      !v.usn.startsWith(`${code}-`)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["usn"],
+        message: `Roll numbers in ${v.branch} start with ${code}-`,
+      });
+    }
   });
 
 export type RecruitmentApplicationInput = z.input<
