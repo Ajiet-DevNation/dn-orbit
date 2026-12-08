@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { registrationClosed } from "@/lib/event-order";
 import {
   type EventAudience,
+  type FormFieldDef,
   parseFormSchema,
   validateSubmission,
 } from "@/lib/forms";
@@ -16,6 +17,7 @@ import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
 import { mailAllowed, rateLimitDb } from "@/lib/rate-limit-db";
 import {
+  DUPLICATE_USN,
   type InsertOutcome,
   insertRegistration,
   isLockTimeout,
@@ -23,6 +25,7 @@ import {
   PENDING_RESEND_MS,
   PENDING_TTL_MS,
   type RegistrationData,
+  sameStudentWhere,
 } from "@/lib/register";
 import { regCookieName, regCookieOptions } from "@/lib/registration-cookie";
 import { confirmRegistrationMail } from "@/lib/registration-mail";
@@ -163,11 +166,17 @@ export async function POST(req: NextRequest, { params }: Params) {
   };
 
   // Anonymous: nothing is saved until the address owner confirms by email.
-  if (!session) return parkUntilConfirmed(event, data, teamConfig != null);
+  if (!session)
+    return parkUntilConfirmed(event, data, teamConfig != null, schema);
 
   let outcome: InsertOutcome;
   try {
-    outcome = await insertRegistration(data, event.capacity, teamConfig);
+    outcome = await insertRegistration(
+      data,
+      event.capacity,
+      teamConfig,
+      schema,
+    );
   } catch (e) {
     if (isLockTimeout(e)) return busy();
     throw e;
@@ -221,6 +230,7 @@ async function parkUntilConfirmed(
   event: { id: string; title: string },
   data: RegistrationData,
   isTeamEvent: boolean,
+  schema: FormFieldDef[],
 ): Promise<Response> {
   const now = Date.now();
   // Expired links can never be used; clear them as we go (indexed).
@@ -237,7 +247,7 @@ async function parkUntilConfirmed(
       OR: [
         { email: data.email },
         ...(isTeamEvent && data.usn
-          ? [{ usn: { equals: data.usn, mode: "insensitive" as const } }]
+          ? [sameStudentWhere(data.usn, schema, data.responses)]
           : []),
       ],
     },
@@ -246,7 +256,7 @@ async function parkUntilConfirmed(
   if (taken) {
     const usnClash = taken.email !== data.email;
     const error = usnClash
-      ? "This USN is already registered for this event"
+      ? DUPLICATE_USN
       : "This email is already registered for this event";
     return NextResponse.json(
       { error, fields: usnClash ? { usn: error } : undefined },
