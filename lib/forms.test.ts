@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
+  answeredFirstYear,
   type EventAudience,
   type FormFieldDef,
+  hasFirstYearUsn,
   isFieldVisible,
   isSafePattern,
   MAX_PATTERN_INPUT_LEN,
   MAX_PATTERN_LEN,
+  rollNoBranch,
   usnRequiredFor,
   validateSubmission,
 } from "./forms";
@@ -369,5 +372,131 @@ describe("isSafePattern", () => {
   test("rejects invalid and over-long patterns", () => {
     expect(isSafePattern("(")).toBe(false);
     expect(isSafePattern("a".repeat(MAX_PATTERN_LEN + 1))).toBe(false);
+  });
+});
+
+describe("first-year Roll No-Section", () => {
+  const branch = field({
+    id: "branch",
+    type: "dropdown",
+    label: "Branch",
+    required: true,
+    options: ["CSE", "ECE"],
+  });
+  const year = field({
+    id: "year",
+    type: "dropdown",
+    label: "Year of study",
+    required: true,
+    options: ["1st", "2nd", "3rd", "4th"],
+    firstYearUsn: { option: "1st", branchFieldId: "branch" },
+  });
+  const schema = [branch, year];
+  const validate = (
+    usn: string,
+    yearAnswer: string,
+    over: { audience?: EventAudience; isMember?: boolean } = {},
+  ) =>
+    validateSubmission({
+      audience: "college",
+      schema,
+      ...over,
+      input: {
+        name: "A",
+        email: "a@b.com",
+        usn,
+        responses: { branch: "CSE", year: yearAnswer },
+      },
+    });
+
+  test("a first-year registers with a Roll No-Section, stored padded", () => {
+    const r = validate(" 14-a ", "1st");
+    expect(r.ok).toBe(true);
+    expect(r.value?.usn).toBe("014-A");
+  });
+
+  test("a first-year can't give a USN", () => {
+    const r = validate("4JK24CS014", "1st");
+    expect(r.errors.usn ?? "").toContain("roll number and section");
+  });
+
+  test("other years can't give a Roll No-Section", () => {
+    for (const y of ["2nd", "3rd", "4th"]) {
+      const r = validate("014-A", y);
+      expect(r.errors.usn ?? "").toContain("AJIET USN");
+    }
+    expect(validate("4JK24CS014", "2nd").ok).toBe(true);
+  });
+
+  test("blank ID names what is missing", () => {
+    expect(validate("", "1st").errors.usn).toBe("Roll No-Section is required");
+    expect(validate("", "2nd").errors.usn).toBe("USN / College ID is required");
+  });
+
+  test("an organizer USN pattern doesn't apply to a Roll No-Section", () => {
+    const r = validateSubmission({
+      audience: "college",
+      schema,
+      usnPattern: "^4JK\\d{2}CS\\d{3}$",
+      input: {
+        name: "A",
+        email: "a@b.com",
+        usn: "014-A",
+        responses: { branch: "CSE", year: "1st" },
+      },
+    });
+    expect(r.ok).toBe(true);
+  });
+
+  test("a form without the rule still wants a USN from everyone", () => {
+    const plain = [branch, { ...year, firstYearUsn: undefined }];
+    const r = validateSubmission({
+      audience: "college",
+      schema: plain,
+      input: {
+        name: "A",
+        email: "a@b.com",
+        usn: "014-A",
+        responses: { branch: "CSE", year: "1st" },
+      },
+    });
+    expect(r.errors.usn ?? "").toContain("AJIET USN");
+  });
+
+  test("a member's account USN is accepted whatever year they pick", () => {
+    const r = validate("4JK24CS014", "1st", {
+      audience: "members",
+      isMember: true,
+    });
+    expect(r.ok).toBe(true);
+  });
+
+  test("hasFirstYearUsn and answeredFirstYear", () => {
+    expect(hasFirstYearUsn(schema)).toBe(true);
+    expect(hasFirstYearUsn([branch])).toBe(false);
+    expect(answeredFirstYear(schema, { year: "1st" })).toBe(true);
+    expect(answeredFirstYear(schema, { year: "2nd" })).toBe(false);
+    expect(answeredFirstYear(schema, {})).toBe(false);
+  });
+
+  test("a hidden year question doesn't mark a first-year", () => {
+    const hidden = [
+      branch,
+      { ...year, visibleWhen: { fieldId: "branch", equals: "ECE" } },
+    ];
+    expect(answeredFirstYear(hidden, { branch: "CSE", year: "1st" })).toBe(
+      false,
+    );
+  });
+
+  test("rollNoBranch scopes only a Roll No-Section, by its branch", () => {
+    expect(rollNoBranch(schema, "014-A", { branch: "CSE" })).toEqual({
+      fieldId: "branch",
+      value: "CSE",
+    });
+    expect(rollNoBranch(schema, "4JK24CS014", { branch: "CSE" })).toBeNull();
+    // no branch answer, or no rule: the ID matches on its own
+    expect(rollNoBranch(schema, "014-A", {})).toBeNull();
+    expect(rollNoBranch([branch], "014-A", { branch: "CSE" })).toBeNull();
   });
 });
