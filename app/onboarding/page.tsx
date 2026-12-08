@@ -140,6 +140,17 @@ export default function OnboardingPage() {
   const isFaculty = session?.user?.role === "faculty";
   const yearNum = year ? Number(year) : null;
 
+  // A year or branch change can make the last ID rejection stale, so drop it
+  // along with the ID it referred to.
+  const clearIdErrors = () =>
+    setFieldErrors((p) => {
+      if (!p.usn && !p.year) return p;
+      const next = { ...p };
+      delete next.usn;
+      delete next.year;
+      return next;
+    });
+
   // switching to a 2-year course drops a year it doesn't have
   const pickBranch = (b: string) => {
     const nextYear = year && !isValidYear(b, Number(year)) ? "" : year;
@@ -148,11 +159,13 @@ export default function OnboardingPage() {
     // A roll number's department prefix follows the branch; an ID that no
     // longer fits the year is cleared rather than submitted stale.
     setUsn((u) => reconcileStudentId(u, nextYear ? Number(nextYear) : null, b));
+    clearIdErrors();
   };
 
   const pickYear = (y: string) => {
     setYear(y);
     setUsn((u) => reconcileStudentId(u, Number(y), branch));
+    clearIdErrors();
   };
 
   async function handleSubmit(formData: FormData) {

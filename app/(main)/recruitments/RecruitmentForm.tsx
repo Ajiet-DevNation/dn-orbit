@@ -181,9 +181,13 @@ export function RecruitmentForm({ open }: { open: boolean }) {
       return next;
     });
     setErrors((p) => {
-      if (!(key in p)) return p;
-      const { [key]: _, ...rest } = p;
-      return rest;
+      const idChanged = key === "branch" || key === "year";
+      if (!(key in p) && !(idChanged && "usn" in p)) return p;
+      const next = { ...p };
+      delete next[key];
+      // A year/branch change can make a previous ID rejection stale.
+      if (idChanged) delete next.usn;
+      return next;
     });
   };
 

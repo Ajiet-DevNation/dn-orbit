@@ -290,8 +290,8 @@ export function RegistrationForm({
           name,
           email,
           usn,
-          // Picks the ID format; not stored on the registration.
-          year: year ?? undefined,
+          // The same year validation just ran with; not stored on the row.
+          year: effectiveYear ?? undefined,
           responses,
         }),
       });

@@ -108,7 +108,11 @@ is the whole point of the request.
 - `lib/forms.ts` `validateSubmission`: new optional `year` argument; when the
   audience requires an ID and the registrant is not a member, a missing year is
   an error (`Select your year`). Year 1 validates the roll shape, otherwise the
-  USN shape. An organizer's `usnPattern` (CTF) applies to USNs only.
+  USN shape. An organizer's `usnPattern` (CTF) applies to USNs only — it is a
+  format hint, not an access rule: an anonymous registrant can claim year 1 and
+  submit a roll number instead. The roll shape is likewise structural (`CS-14-A`
+  proves a format, not that the roll exists), so neither replaces an approval
+  step.
 - `lib/validation.ts` `registrationBodySchema`: `year` added, bounded 1–4.
 
 ### Event registration plumbing
