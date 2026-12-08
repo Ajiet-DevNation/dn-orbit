@@ -123,6 +123,13 @@ const FIELDS: Record<
   },
 };
 
+// First-years have no USN yet, so for year 1 the USN field asks for their
+// Roll No-Section instead (lib/usn.ts).
+const FIRST_YEAR_FIELDS: typeof FIELDS = {
+  ...FIELDS,
+  usn: { ...FIELDS.usn, label: "ROLL NO-SECTION", placeholder: "e.g. 014-A" },
+};
+
 // Grouping replaces the old one-card-per-field stack: four panels, two columns.
 // `cv` marks the panel that also carries the (non-text) CV upload.
 const SECTIONS: { title: string; keys: Key[]; cv?: true }[] = [
@@ -160,11 +167,17 @@ export function RecruitmentForm({ open }: { open: boolean }) {
         next.year = "";
       return next;
     });
-    setErrors((p) => {
-      if (!(key in p)) return p;
-      const { [key]: _, ...rest } = p;
-      return rest;
-    });
+    // The year decides which ID the USN field wants (a branch change can
+    // clear the year), so its error goes stale with theirs.
+    const stale: string[] =
+      key === "year" || key === "branch" ? [key, "usn"] : [key];
+    setErrors((p) =>
+      stale.some((s) => s in p)
+        ? Object.fromEntries(
+            Object.entries(p).filter(([s]) => !stale.includes(s)),
+          )
+        : p,
+    );
   };
 
   // Checked on pick so a bad file never reaches review. The server re-checks
@@ -260,6 +273,7 @@ export function RecruitmentForm({ open }: { open: boolean }) {
   };
 
   const filled = REQUIRED.filter((k) => values[k].trim()).length;
+  const fields = values.year === "1" ? FIRST_YEAR_FIELDS : FIELDS;
 
   if (step === "review") {
     // Read back what will be stored (USN uppercased, email lowercased, "@"
@@ -277,11 +291,11 @@ export function RecruitmentForm({ open }: { open: boolean }) {
                   key={k}
                   className={cn(
                     "flex flex-col gap-1",
-                    FIELDS[k].wide && "sm:col-span-2",
+                    fields[k].wide && "sm:col-span-2",
                   )}
                 >
                   <dt className={REVIEW_LABEL}>
-                    {k === "about" ? "ABOUT YOU" : FIELDS[k].label}
+                    {k === "about" ? "ABOUT YOU" : fields[k].label}
                   </dt>
                   <dd className="whitespace-pre-wrap break-words font-mono text-sm text-white">
                     {String(shown[k] ?? "").trim() || "—"}
@@ -382,7 +396,7 @@ export function RecruitmentForm({ open }: { open: boolean }) {
         </>
       );
     }
-    const f = FIELDS[k];
+    const f = fields[k];
     return (
       <Input
         id={id}
@@ -407,10 +421,10 @@ export function RecruitmentForm({ open }: { open: boolean }) {
                 <Field
                   key={k}
                   id={`rec-${k}`}
-                  label={FIELDS[k].label}
-                  required={FIELDS[k].required}
+                  label={fields[k].label}
+                  required={fields[k].required}
                   error={errors[k]}
-                  wide={FIELDS[k].wide}
+                  wide={fields[k].wide}
                 >
                   {control(k)}
                 </Field>

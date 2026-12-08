@@ -115,6 +115,13 @@ const formFieldSchema = z
     visibleWhen: z
       .object({ fieldId: z.string().max(64), equals: z.string().max(200) })
       .optional(),
+    // First-years give a Roll No-Section for their USN (lib/forms.ts).
+    firstYearUsn: z
+      .object({
+        option: z.string().max(200),
+        branchFieldId: z.string().max(64),
+      })
+      .optional(),
   })
   // Unknown keys are dropped (zod's default), not rejected: an older stored
   // schema being re-saved shouldn't fail on a key it no longer uses.
