@@ -126,3 +126,36 @@ describe("branch years", () => {
     }
   });
 });
+
+describe("first-year application", () => {
+  test("year 1 stores a padded roll number", () => {
+    const r = recruitmentApplicationSchema.safeParse({
+      ...valid,
+      year: "1",
+      branch: "ISE",
+      usn: "is 43 c",
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.usn).toBe("IS-43-C");
+  });
+
+  test("year 1 rejects a roll number from another department", () => {
+    const r = recruitmentApplicationSchema.safeParse({
+      ...valid,
+      year: "1",
+      branch: "CSE",
+      usn: "IC-43-C",
+    });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(fieldErrors(r.error).usn).toContain("CS-");
+  });
+
+  test("year 2 rejects a roll number", () => {
+    const r = recruitmentApplicationSchema.safeParse({
+      ...valid,
+      usn: "CS-14-A",
+    });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(fieldErrors(r.error).usn).toContain("AJIET USN");
+  });
+});

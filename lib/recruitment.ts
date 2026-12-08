@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { AJIET_USN_MESSAGE, isAjietUsn, normalizeUsn } from "./usn";
+import {
+  departmentCodeFor,
+  isRollNumber,
+  isStudentId,
+  normalizeStudentId,
+  studentIdHint,
+} from "./usn";
 
 // Recruitment form rules — DB-free so the /recruitments client form and the
 // public POST route validate with the exact same schema.
@@ -76,11 +82,7 @@ export const recruitmentApplicationSchema = z
       .toLowerCase()
       .email("Enter a valid email")
       .max(254),
-    usn: z
-      .string()
-      .max(40)
-      .transform(normalizeUsn)
-      .refine((v) => isAjietUsn(v), AJIET_USN_MESSAGE),
+    usn: z.string().max(40).transform(normalizeStudentId),
     branch: z.enum(BRANCHES, { message: "Select your branch" }),
     year: z.coerce
       .number({ message: "Select your year" })
@@ -130,7 +132,32 @@ export const recruitmentApplicationSchema = z
         ),
     ),
   })
-  .refine((v) => isValidYear(v.branch, v.year), YEAR_FOR_BRANCH_ISSUE);
+  .refine((v) => isValidYear(v.branch, v.year), YEAR_FOR_BRANCH_ISSUE)
+  // Year 1 asks for a roll number; every other year asks for the USN. A
+  // first year who already holds a USN is still accepted (design doc).
+  .superRefine((v, ctx) => {
+    if (!isStudentId(v.usn, v.year)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["usn"],
+        message: studentIdHint(v.year, v.branch),
+      });
+      return;
+    }
+    const code = departmentCodeFor(v.branch);
+    if (
+      v.year === 1 &&
+      code &&
+      isRollNumber(v.usn) &&
+      !v.usn.startsWith(`${code}-`)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["usn"],
+        message: `Roll numbers in ${v.branch} start with ${code}-`,
+      });
+    }
+  });
 
 export type RecruitmentApplicationInput = z.input<
   typeof recruitmentApplicationSchema
