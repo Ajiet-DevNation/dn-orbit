@@ -4,7 +4,14 @@ import {
   isValidYear,
   YEAR_FOR_BRANCH_ISSUE,
 } from "@/lib/recruitment";
-import { AJIET_USN_MESSAGE, isAjietUsn, normalizeUsn } from "@/lib/usn";
+import {
+  AJIET_USN_MESSAGE,
+  departmentCodeFor,
+  isRollNumber,
+  isStudentId,
+  normalizeStudentId,
+  studentIdHint,
+} from "@/lib/usn";
 
 // Onboarding + profile-edit rules, shared by both server actions. DB-free so
 // the tests can drive them. The dropdowns are only a hint: these are the gate.
@@ -33,8 +40,7 @@ const studentSchema = z
     usn: z
       .string({ message: AJIET_USN_MESSAGE })
       .max(40, "USN is too long")
-      .transform(normalizeUsn)
-      .refine((v) => isAjietUsn(v), AJIET_USN_MESSAGE),
+      .transform(normalizeStudentId),
     year: z.coerce
       .number({ message: "Select your year" })
       .int("Select your year")
@@ -46,7 +52,32 @@ const studentSchema = z
       .max(40, "LeetCode username is too long")
       .regex(/^[a-zA-Z0-9_.-]+$/, "Invalid LeetCode username format"),
   })
-  .refine((v) => isValidYear(v.branch, v.year), YEAR_FOR_BRANCH_ISSUE);
+  .refine((v) => isValidYear(v.branch, v.year), YEAR_FOR_BRANCH_ISSUE)
+  // Year 1 asks for a roll number; every other year asks for the USN. A
+  // first year who already holds a USN is still accepted (design doc).
+  .superRefine((v, ctx) => {
+    if (!isStudentId(v.usn, v.year)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["usn"],
+        message: studentIdHint(v.year, v.branch),
+      });
+      return;
+    }
+    const code = departmentCodeFor(v.branch);
+    if (
+      v.year === 1 &&
+      code &&
+      isRollNumber(v.usn) &&
+      !v.usn.startsWith(`${code}-`)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["usn"],
+        message: `Roll numbers in ${v.branch} start with ${code}-`,
+      });
+    }
+  });
 
 const facultySchema = z.object({ name, branch, bio });
 
