@@ -97,6 +97,7 @@ describe("validateSubmission", () => {
       validateSubmission({
         audience: "college",
         schema: [],
+        year: 2,
         input: { name: "A", email: "a@b.com", usn },
       });
 
@@ -111,6 +112,7 @@ describe("validateSubmission", () => {
     const r = validateSubmission({
       audience: "college",
       schema: [],
+      year: 2,
       usnPattern: "^1MS\\d{2}[A-Z]{2}\\d{3}$",
       input: { name: "A", email: "a@b.com", usn: "BAD" },
     });
@@ -369,5 +371,44 @@ describe("isSafePattern", () => {
   test("rejects invalid and over-long patterns", () => {
     expect(isSafePattern("(")).toBe(false);
     expect(isSafePattern("a".repeat(MAX_PATTERN_LEN + 1))).toBe(false);
+  });
+});
+
+describe("first-year student IDs", () => {
+  test("AJIET audiences need a year; year 1 takes a roll number", () => {
+    const validate = (usn: string, year?: number) =>
+      validateSubmission({
+        audience: "college",
+        schema: [],
+        year,
+        input: { name: "A", email: "a@b.com", usn },
+      });
+
+    expect(validate("CS-5-A", 1).value?.usn).toBe("CS-05-A");
+    expect(validate("4JK24CS014").errors.year).toBeTruthy();
+    expect(validate("CS-14-A", 2).errors.usn ?? "").toContain("AJIET USN");
+  });
+
+  test("an organizer's usn pattern does not reject a first-year roll number", () => {
+    const r = validateSubmission({
+      audience: "college",
+      schema: [],
+      year: 1,
+      usnPattern: "^4JK\\d{2}[A-Z]{2}\\d{3}$",
+      input: { name: "A", email: "a@b.com", usn: "CS-14-A" },
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value.usn).toBe("CS-14-A");
+  });
+
+  test("an approved member's roll number passes a members-only event", () => {
+    const r = validateSubmission({
+      audience: "members",
+      isMember: true,
+      year: 1,
+      schema: [],
+      input: { name: "A", email: "a@b.com", usn: "IS-45-A" },
+    });
+    expect(r.ok).toBe(true);
   });
 });

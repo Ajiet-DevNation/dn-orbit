@@ -1,7 +1,12 @@
 // Single source of truth for registration form field definitions and the
 // submission validator shared by the client renderer and the server route.
 
-import { AJIET_USN_MESSAGE, isAjietUsn, normalizeUsn } from "./usn";
+import {
+  isRollNumber,
+  isStudentId,
+  normalizeStudentId,
+  studentIdHint,
+} from "./usn";
 
 export type EventAudience =
   | "members"
@@ -262,6 +267,8 @@ export interface ValidateArgs {
   usnPattern?: string;
   /** Signed-in approved member — exempts them from USN on the combined tier. */
   isMember?: boolean;
+  /** Year of study, 1–4. Year 1 asks for a roll number instead of a USN. */
+  year?: number;
   input: SubmissionInput;
 }
 
@@ -298,16 +305,22 @@ export function validateSubmission(args: ValidateArgs): ValidateResult {
 
   let usn: string | undefined;
   if (usnRequiredFor(audience, !!args.isMember)) {
-    // Every audience that asks for a USN is AJIET-only, so it must be a real
-    // AJIET USN. Stored uppercase without spaces, however it was typed.
-    usn = normalizeUsn(input.usn ?? "");
+    // Every audience that asks for an ID is AJIET-only: a USN, or a roll
+    // number when the registrant says they are in year 1. Stored uppercase,
+    // however it was typed.
+    usn = normalizeStudentId(input.usn ?? "");
+    if (!args.isMember && args.year == null) errors.year = "Select your year";
     if (!usn) {
       errors.usn = "USN / College ID is required";
     } else if (usn.length > MAX_USN_LEN) {
       errors.usn = "USN is too long";
-    } else if (!isAjietUsn(usn)) {
-      errors.usn = AJIET_USN_MESSAGE;
-    } else if (args.usnPattern && isSafePattern(args.usnPattern)) {
+    } else if (!isStudentId(usn, args.year)) {
+      errors.usn = studentIdHint(args.year);
+    } else if (
+      !isRollNumber(usn) && // a roll number has no USN pattern to satisfy
+      args.usnPattern &&
+      isSafePattern(args.usnPattern)
+    ) {
       try {
         if (!new RegExp(args.usnPattern).test(usn)) {
           errors.usn = "USN format is invalid";

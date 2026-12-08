@@ -287,6 +287,8 @@ export const registrationBodySchema = z.object({
   name: z.string().optional(),
   email: z.string().optional(),
   usn: z.string().optional(),
+  // Picks the ID format (year 1 → roll number); not stored on the row.
+  year: z.coerce.number().int().min(1).max(4).optional(),
   responses: z.record(z.string(), z.unknown()).optional(),
 });
 
