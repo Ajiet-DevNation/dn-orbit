@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import { logAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
@@ -12,6 +13,7 @@ import {
 } from "@/lib/recruitment";
 import { isRecruitmentOpen } from "@/lib/recruitment-config";
 import { CV_BUCKET, getSupabaseAdmin } from "@/lib/supabase";
+import { isFirstYearId } from "@/lib/usn";
 
 // Public: applicants have no account. Throttled like event registration, and
 // refused outright while an admin has recruitment switched off.
@@ -110,11 +112,19 @@ export async function POST(req: NextRequest) {
   // later drive, so only pending rows block. A duplicate gets the same answer
   // as a fresh application: a stranger typing someone's USN or email must not
   // learn whether that person applied.
+  // A first-year's Roll No-Section repeats across branches (014-A in CSE and
+  // 014-A in ECE are two students), so it only matches in the same branch.
+  const pendingDuplicate: Prisma.RecruitmentApplicationWhereInput = {
+    status: "pending",
+    OR: [
+      isFirstYearId(data.usn)
+        ? { usn: data.usn, branch: data.branch }
+        : { usn: data.usn },
+      { email: data.email },
+    ],
+  };
   const existing = await db.recruitmentApplication.findFirst({
-    where: {
-      status: "pending",
-      OR: [{ usn: data.usn }, { email: data.email }],
-    },
+    where: pendingDuplicate,
     select: { id: true },
   });
   if (existing) return received();
@@ -146,10 +156,7 @@ export async function POST(req: NextRequest) {
     created = await db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`recruit:${data.usn.toLowerCase()}`}))`;
       const dup = await tx.recruitmentApplication.findFirst({
-        where: {
-          status: "pending",
-          OR: [{ usn: data.usn }, { email: data.email }],
-        },
+        where: pendingDuplicate,
         select: { id: true },
       });
       if (dup) return null;
