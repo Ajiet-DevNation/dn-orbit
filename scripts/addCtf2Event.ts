@@ -59,6 +59,8 @@ const FIELD = {
 
 // Name, email and USN are the registration page's built-in fields (USN is
 // always asked on an AJIET-only event), so they are not repeated here.
+// First-years have no USN yet: picking "1st" makes the USN field take their
+// Roll No-Section (like 014-A) instead, unique within their branch.
 const FORM_SCHEMA: FormFieldDef[] = [
   {
     id: FIELD.phone,
@@ -82,7 +84,10 @@ const FORM_SCHEMA: FormFieldDef[] = [
     type: "dropdown",
     label: "Year of study",
     required: true,
+    description:
+      "First-years without a USN: pick 1st and enter your roll number and section (like 014-A) in the USN field.",
     options: ["1st", "2nd", "3rd", "4th"],
+    firstYearUsn: { option: "1st", branchFieldId: FIELD.branch },
   },
   {
     id: FIELD.experience,
