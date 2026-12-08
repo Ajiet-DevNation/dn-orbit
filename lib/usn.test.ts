@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { AJIET_USN_REGEX, isAjietUsn, normalizeUsn } from "./usn";
+import {
+  AJIET_USN_MESSAGE,
+  AJIET_USN_REGEX,
+  FIRST_YEAR_ID_MESSAGE,
+  isAjietUsn,
+  isFirstYearId,
+  normalizeStudentId,
+  normalizeUsn,
+  studentIdError,
+} from "./usn";
 
 describe("isAjietUsn", () => {
   test("accepts a canonical AJIET USN", () => {
@@ -59,5 +68,66 @@ describe("normalizeUsn", () => {
   test("uppercases and drops every space", () => {
     expect(normalizeUsn("  4jk24CI123 ")).toBe("4JK24CI123");
     expect(normalizeUsn("4jk 24 ci\t123")).toBe("4JK24CI123");
+  });
+});
+
+describe("normalizeStudentId", () => {
+  test("pads a first-year roll number to 3 digits", () => {
+    expect(normalizeStudentId("14-A")).toBe("014-A");
+    expect(normalizeStudentId("1-b")).toBe("001-B");
+    expect(normalizeStudentId(" 014 - a ")).toBe("014-A");
+    expect(normalizeStudentId("120-C")).toBe("120-C");
+  });
+
+  test("leaves a USN as normalizeUsn does", () => {
+    expect(normalizeStudentId(" 4jk 24 cs014")).toBe("4JK24CS014");
+  });
+
+  test("leaves anything else unpadded", () => {
+    expect(normalizeStudentId("1234-A")).toBe("1234-A");
+    expect(normalizeStudentId("14A")).toBe("14A");
+  });
+});
+
+describe("isFirstYearId", () => {
+  test("accepts roll 1 to 999 with a one-letter section", () => {
+    expect(isFirstYearId("014-A")).toBe(true);
+    expect(isFirstYearId("14-a")).toBe(true);
+    expect(isFirstYearId("1-Z")).toBe(true);
+    expect(isFirstYearId("999-B")).toBe(true);
+    expect(isFirstYearId(" 07 - c ")).toBe(true);
+  });
+
+  test("rejects roll 0", () => {
+    expect(isFirstYearId("000-A")).toBe(false);
+    expect(isFirstYearId("0-A")).toBe(false);
+  });
+
+  test("rejects malformed IDs", () => {
+    expect(isFirstYearId("1000-A")).toBe(false); // 4-digit roll
+    expect(isFirstYearId("014-AB")).toBe(false); // 2-letter section
+    expect(isFirstYearId("014-1")).toBe(false); // digit section
+    expect(isFirstYearId("014A")).toBe(false); // no hyphen
+    expect(isFirstYearId("A-014")).toBe(false); // swapped
+    expect(isFirstYearId("014/A")).toBe(false);
+    expect(isFirstYearId("-A")).toBe(false);
+    expect(isFirstYearId("4JK24CS014")).toBe(false);
+    expect(isFirstYearId("")).toBe(false);
+    expect(isFirstYearId(null)).toBe(false);
+    expect(isFirstYearId(undefined)).toBe(false);
+  });
+});
+
+describe("studentIdError", () => {
+  const now = new Date("2026-12-01T00:00:00Z");
+
+  test("first-years need a Roll No-Section, not a USN", () => {
+    expect(studentIdError("014-A", true, now)).toBeNull();
+    expect(studentIdError("4JK26CS014", true, now)).toBe(FIRST_YEAR_ID_MESSAGE);
+  });
+
+  test("other years need an AJIET USN, not a Roll No-Section", () => {
+    expect(studentIdError("4JK24CS014", false, now)).toBeNull();
+    expect(studentIdError("014-A", false, now)).toBe(AJIET_USN_MESSAGE);
   });
 });
