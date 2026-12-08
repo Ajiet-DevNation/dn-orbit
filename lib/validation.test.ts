@@ -91,6 +91,26 @@ describe("createEventSchema", () => {
     }
   });
 
+  // An admin re-saving the event must not drop the first-year USN rule.
+  test("keeps a year question's firstYearUsn rule", () => {
+    const rule = { option: "1st", branchFieldId: "branch" };
+    const parsed = createEventSchema.parse({
+      title: "X",
+      eventDate: "2026-08-01T18:00:00Z",
+      formSchema: [
+        {
+          id: "year",
+          type: "dropdown",
+          label: "Year",
+          required: true,
+          options: ["1st", "2nd"],
+          firstYearUsn: rule,
+        },
+      ],
+    });
+    expect(parsed.formSchema?.[0].firstYearUsn).toEqual(rule);
+  });
+
   test("requires eventDate", async () => {
     const result = await parseBody(jsonReq({ title: "X" }), createEventSchema);
     expect(result.ok).toBe(false);
