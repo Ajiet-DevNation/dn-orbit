@@ -38,6 +38,13 @@ import {
   yearsFor,
 } from "@/lib/recruitment";
 import { loopFrame } from "@/lib/sprite";
+import {
+  departmentCodeFor,
+  normalizeStudentId,
+  reconcileStudentId,
+  studentIdHint,
+  studentIdLabel,
+} from "@/lib/usn";
 import { cn } from "@/lib/utils";
 import { MissionProgress } from "./MissionProgress";
 import { RecruitHeaderCard, SignalBars, type Step } from "./RecruitHeaderCard";
@@ -151,6 +158,11 @@ export function RecruitmentForm({ open }: { open: boolean }) {
   const [submitting, setSubmitting] = useState(false);
   const [cv, setCv] = useState<File | null>(null);
 
+  // The ID field asks for a roll number in year 1, a USN otherwise.
+  const usnYear = values.year ? Number(values.year) : null;
+  const labelFor = (k: Key) =>
+    k === "usn" ? studentIdLabel(usnYear) : FIELDS[k].label;
+
   // Editing a field clears its error; the full check runs again on REVIEW.
   const set = (key: Key) => (v: string) => {
     setValues((p) => {
@@ -158,6 +170,14 @@ export function RecruitmentForm({ open }: { open: boolean }) {
       // switching to a 2-year course drops a year it doesn't have
       if (key === "branch" && p.year && !isValidYear(v, Number(p.year)))
         next.year = "";
+      // A roll number's prefix follows the branch, and an ID that no longer
+      // fits the year is cleared rather than reviewed and submitted stale.
+      if (key === "branch" || key === "year")
+        next.usn = reconcileStudentId(
+          next.usn,
+          next.year ? Number(next.year) : null,
+          next.branch,
+        );
       return next;
     });
     setErrors((p) => {
@@ -281,7 +301,7 @@ export function RecruitmentForm({ open }: { open: boolean }) {
                   )}
                 >
                   <dt className={REVIEW_LABEL}>
-                    {k === "about" ? "ABOUT YOU" : FIELDS[k].label}
+                    {k === "about" ? "ABOUT YOU" : labelFor(k)}
                   </dt>
                   <dd className="whitespace-pre-wrap break-words font-mono text-sm text-white">
                     {String(shown[k] ?? "").trim() || "—"}
@@ -389,10 +409,18 @@ export function RecruitmentForm({ open }: { open: boolean }) {
         type={f.type ?? "text"}
         value={values[k]}
         autoComplete={f.autoComplete}
-        placeholder={f.placeholder}
+        placeholder={
+          k === "usn" && usnYear === 1
+            ? `${departmentCodeFor(values.branch) ?? "CS"}-14-A`
+            : f.placeholder
+        }
         aria-invalid={invalid}
         aria-describedby={describedBy}
-        onChange={(e) => set(k)(e.target.value)}
+        onChange={(e) =>
+          k === "usn"
+            ? set("usn")(normalizeStudentId(e.target.value))
+            : set(k)(e.target.value)
+        }
       />
     );
   };
@@ -407,10 +435,15 @@ export function RecruitmentForm({ open }: { open: boolean }) {
                 <Field
                   key={k}
                   id={`rec-${k}`}
-                  label={FIELDS[k].label}
+                  label={labelFor(k)}
                   required={FIELDS[k].required}
                   error={errors[k]}
                   wide={FIELDS[k].wide}
+                  hint={
+                    k === "usn" && usnYear === 1
+                      ? studentIdHint(1, values.branch)
+                      : undefined
+                  }
                 >
                   {control(k)}
                 </Field>
@@ -583,6 +616,7 @@ function Field({
   required,
   error,
   wide,
+  hint,
   children,
 }: {
   id: string;
@@ -590,6 +624,8 @@ function Field({
   required?: boolean;
   error?: string;
   wide?: boolean;
+  /** Helper line under the control (e.g. the roll-number format). */
+  hint?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -599,6 +635,9 @@ function Field({
         {required && <span className="text-brand-light">*</span>}
       </Label>
       {children}
+      {hint && (
+        <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>
+      )}
       {error && (
         <p id={`${id}-error`} className={FIELD_ERROR}>
           {error}
