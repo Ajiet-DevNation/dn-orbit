@@ -25,11 +25,19 @@ import {
 import { toast } from "@/components/ui/8bit-toast";
 import { PixelStarfield } from "@/components/ui/PixelStarfield";
 import { BRANCHES, isValidYear, yearsFor } from "@/lib/recruitment";
+import {
+  departmentCodeFor,
+  isRollNumber,
+  isStudentId,
+  normalizeStudentId,
+  reconcileStudentId,
+  studentIdHint,
+  studentIdLabel,
+} from "@/lib/usn";
 import { cn } from "@/lib/utils";
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
-const USN_REGEX = /^[0-9][A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{3}$/i;
 const LC_REGEX = /^[a-zA-Z0-9_-]+$/;
 
 // faculty only fill name + department; the server applies the same split
@@ -47,7 +55,19 @@ function validate(
   if (!fields.name.trim()) e.name = "REQUIRED";
   if (!fields.branch) e.branch = "REQUIRED";
   if (isFaculty) return e;
-  if (!USN_REGEX.test(fields.usn)) e.usn = "FORMAT: 4AL22CS001";
+  const y = fields.year ? Number(fields.year) : null;
+  const code = departmentCodeFor(fields.branch);
+  // Year 1 asks for a roll number, every other year for the USN (lib/usn.ts).
+  if (!isStudentId(fields.usn, y)) {
+    e.usn = studentIdHint(y, fields.branch);
+  } else if (
+    y === 1 &&
+    code &&
+    isRollNumber(fields.usn) &&
+    !fields.usn.startsWith(`${code}-`)
+  ) {
+    e.usn = `ROLL NUMBERS IN ${fields.branch} START WITH ${code}-`;
+  }
   if (!fields.year) e.year = "REQUIRED";
   if (!fields.lcUsername.trim()) e.lcUsername = "REQUIRED";
   else if (!LC_REGEX.test(fields.lcUsername))
@@ -118,11 +138,21 @@ export default function OnboardingPage() {
 
   const githubUsername = session?.user?.name ?? "";
   const isFaculty = session?.user?.role === "faculty";
+  const yearNum = year ? Number(year) : null;
 
   // switching to a 2-year course drops a year it doesn't have
   const pickBranch = (b: string) => {
+    const nextYear = year && !isValidYear(b, Number(year)) ? "" : year;
     setBranch(b);
-    if (year && !isValidYear(b, Number(year))) setYear("");
+    setYear(nextYear);
+    // A roll number's department prefix follows the branch; an ID that no
+    // longer fits the year is cleared rather than submitted stale.
+    setUsn((u) => reconcileStudentId(u, nextYear ? Number(nextYear) : null, b));
+  };
+
+  const pickYear = (y: string) => {
+    setYear(y);
+    setUsn((u) => reconcileStudentId(u, Number(y), branch));
   };
 
   async function handleSubmit(formData: FormData) {
@@ -216,25 +246,6 @@ export default function OnboardingPage() {
                   )}
                 </div>
 
-                {!isFaculty && (
-                  <div className="grid gap-3">
-                    <Label htmlFor="usn">USN</Label>
-                    <Input
-                      id="usn"
-                      placeholder="4AL22CS001"
-                      value={usn}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                        setUsn(e.target.value.toUpperCase())
-                      }
-                      className="[&_input]:uppercase"
-                      aria-invalid={!!fieldErrors.usn}
-                    />
-                    {fieldErrors.usn && (
-                      <p className={FIELD_ERROR}>{fieldErrors.usn}</p>
-                    )}
-                  </div>
-                )}
-
                 <div className="grid gap-3">
                   <Label htmlFor="branch">
                     {isFaculty ? "DEPARTMENT" : "BRANCH"}
@@ -279,7 +290,7 @@ export default function OnboardingPage() {
                               name="year-choice"
                               value={y}
                               checked={year === y}
-                              onChange={() => setYear(y)}
+                              onChange={() => pickYear(y)}
                               className="sr-only"
                             />
                             {y}
@@ -288,6 +299,29 @@ export default function OnboardingPage() {
                     </div>
                     {fieldErrors.year && (
                       <p className={FIELD_ERROR}>{fieldErrors.year}</p>
+                    )}
+                  </div>
+                )}
+
+                {!isFaculty && (
+                  <div className="grid gap-3">
+                    <Label htmlFor="usn">{studentIdLabel(yearNum)}</Label>
+                    <Input
+                      id="usn"
+                      placeholder={
+                        yearNum === 1
+                          ? `${departmentCodeFor(branch) ?? "CS"}-14-A`
+                          : "4JK24CS014"
+                      }
+                      value={usn}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                        setUsn(normalizeStudentId(e.target.value))
+                      }
+                      className="[&_input]:uppercase"
+                      aria-invalid={!!fieldErrors.usn}
+                    />
+                    {fieldErrors.usn && (
+                      <p className={FIELD_ERROR}>{fieldErrors.usn}</p>
                     )}
                   </div>
                 )}
