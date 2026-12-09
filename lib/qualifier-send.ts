@@ -63,9 +63,14 @@ export function hasInvite(
 
 /** Invites sent per request: well inside a function's time limit. */
 export const INVITE_BATCH = 5;
-// Holds a member while one request emails them, so two admins pressing at
-// once can't both send. Longer than a request can run.
+// Holds a member+team while one request emails them, so two senders at
+// once can't both send the same invite. Per team as well as per member: a
+// leader who deletes and recreates their team must not be held by the old
+// team's invite. Longer than a request can run.
 const SEND_HOLD_MS = 2 * 60_000;
+/** The send-hold key for one member's invite to one team. */
+export const inviteHoldKey = (registrationId: string, teamId: string) =>
+  `qual-invite-send:${registrationId}:${teamId}`;
 
 export type SendMode = "test" | "real";
 export const testSubject = (subject: string) => `[TEST] ${subject}`;
@@ -168,7 +173,7 @@ export async function sendInviteToMember(
   // A teamless member has no team password to send.
   if (!m.team) return false;
   const team = m.team;
-  const hold = await rateLimitDb(`qual-invite-send:${m.id}`, 1, SEND_HOLD_MS);
+  const hold = await rateLimitDb(inviteHoldKey(m.id, team.id), 1, SEND_HOLD_MS);
   if (!hold.ok) return false;
   if (!(await sendMail({ to: m.email, ...inviteFor(q, m, key) }))) return false;
   await db.auditLog.create({

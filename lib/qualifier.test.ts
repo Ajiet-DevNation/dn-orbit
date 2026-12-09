@@ -65,6 +65,7 @@ import {
   hasInvite,
   type InvitedLog,
   inviteFor,
+  inviteHoldKey,
   inviteSummary,
   parseInviteSummary,
   testSubject,
@@ -807,6 +808,12 @@ describe("qualifier sends", () => {
     expect(due({ isTestTeam: true })).toBe(false);
     expect(due({ registrationId: "r1" })).toBe(false); // already invited, this team
     expect(due({ registrationId: "r1", teamId: "t2" })).toBe(true); // recreated team
+  });
+
+  it("send holds are per registration and team, so a recreated team is not held by the old invite", () => {
+    expect(inviteHoldKey("r1", "t1")).toBe("qual-invite-send:r1:t1");
+    expect(inviteHoldKey("r1", "t2")).not.toBe(inviteHoldKey("r1", "t1"));
+    expect(inviteHoldKey("r2", "t1")).not.toBe(inviteHoldKey("r1", "t1"));
   });
 
   it("invites carry the team's own password and the IST window", () => {
