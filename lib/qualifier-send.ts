@@ -2,15 +2,19 @@
 // team's password) and a sample of the result emails. Real sends skip test
 // teams; test sends reach only test teams and say [TEST] in the subject.
 // Shared with scripts/emailQualifierInvite.ts, so the button and the script
-// agree on who has been invited.
+// agree on who has been invited. The same single-member send also backs
+// sendAutoInvite: while the qualifier is open, a registrant is emailed the
+// moment they create or join a team, with no button press.
 // No mailAllowed here: that cap (5 a day per inbox) guards public forms. An
-// admin send is bounded by the member list, and under it a member who had
-// registration and play-link mail that day would silently miss the invite.
+// admin send is bounded by the member list (the auto-send by one member per
+// join), and under it a member who had registration and play-link mail that
+// day would silently miss the invite.
 
 import { db } from "./db";
 import { formatEventDateLong, formatEventTime } from "./event-format";
 import { SITE_URL, sendMail } from "./mail";
 import { qualifierSecret, teamPassword } from "./qualifier";
+import { windowState } from "./qualifier-locks";
 import { qualifierInviteMail } from "./qualifier-mail";
 import { rateLimitDb } from "./rate-limit-db";
 import { teamDecisionMail } from "./team-mail";
@@ -86,7 +90,7 @@ export interface Member {
   id: string;
   name: string;
   email: string;
-  team: { id: string; name: string } | null;
+  team: { id: string; name: string; isTest?: boolean } | null;
 }
 
 /** The invite one member gets, with their team's password. */
@@ -149,6 +153,36 @@ export interface SendResult {
   remaining: number;
 }
 
+/** Email one member their invite and mark it sent (audit row + the log
+ *  passed in), under the per-member send hold so two senders can't both
+ *  mail them. Assumes the caller already checked `hasInvite`. Returns
+ *  whether the mail went; on any failure nothing is marked, so pressing
+ *  the admin button again retries exactly this member. */
+export async function sendInviteToMember(
+  q: InviteQualifier,
+  m: Member,
+  actor: { id: string | null; name: string | null },
+  invited: InvitedLog,
+  key = qualifierSecret(),
+): Promise<boolean> {
+  // A teamless member has no team password to send.
+  if (!m.team) return false;
+  const team = m.team;
+  const hold = await rateLimitDb(`qual-invite-send:${m.id}`, 1, SEND_HOLD_MS);
+  if (!hold.ok) return false;
+  if (!(await sendMail({ to: m.email, ...inviteFor(q, m, key) }))) return false;
+  await db.auditLog.create({
+    data: {
+      action: INVITE_ACTION,
+      summary: inviteSummary(m.id, team.id),
+      actorId: actor.id,
+      actorName: actor.name,
+    },
+  });
+  invited.teams.add(`${m.id}:${team.id}`);
+  return true;
+}
+
 /** Real invites: the next batch of members not invited yet, each marked
  *  once its email goes. Safe to run again: nobody is emailed twice. */
 export async function sendRealInvites(
@@ -161,36 +195,72 @@ export async function sendRealInvites(
     invitedLog(),
   ]);
   const due = members.filter((m) => !hasInvite(done, m.id, m.team?.id ?? null));
+  // Read once up front, as before: a missing secret fails the whole send
+  // before anybody is emailed, rather than mid-batch.
   const key = qualifierSecret();
   let sent = 0;
   let failed = 0;
   for (const m of due.slice(0, limit)) {
-    // teamMembers only returns members of a team; this guards the type,
-    // and a teamless member has no team password to send anyway.
-    if (!m.team) {
-      failed++;
-      continue;
-    }
-    const hold = await rateLimitDb(`qual-invite-send:${m.id}`, 1, SEND_HOLD_MS);
-    if (!hold.ok) {
-      failed++;
-      continue;
-    }
-    if (!(await sendMail({ to: m.email, ...inviteFor(q, m, key) }))) {
-      failed++;
-      continue;
-    }
-    sent++;
-    await db.auditLog.create({
-      data: {
-        action: INVITE_ACTION,
-        summary: inviteSummary(m.id, m.team.id),
-        actorId: actor.id,
-        actorName: actor.name,
-      },
-    });
+    if (await sendInviteToMember(q, m, actor, done, key)) sent++;
+    else failed++;
   }
   return { sent, failed, remaining: due.length - sent };
+}
+
+/** Should this member be emailed their invite right now, without an admin
+ *  pressing anything? Only while the qualifier is open, only for real
+ *  teams, and only if this (registration, team) hasn't been invited. */
+export function autoInviteDue(args: {
+  qualifier: { startsAt: Date; endsAt: Date } | null;
+  isTestTeam: boolean;
+  invited: InvitedLog;
+  registrationId: string;
+  teamId: string;
+  now?: Date;
+}): boolean {
+  return (
+    args.qualifier != null &&
+    !args.isTestTeam &&
+    windowState(args.qualifier, args.now ?? new Date()) === "open" &&
+    !hasInvite(args.invited, args.registrationId, args.teamId)
+  );
+}
+
+/** The auto-send behind team create/join: email this one member their
+ *  invite if their event's qualifier is open and they don't have it yet.
+ *  Best-effort by design — the team is already saved by the time this
+ *  runs, so any failure is logged and swallowed, leaving the member
+ *  un-marked for the admin button to retry. Never throws. */
+export async function sendAutoInvite(
+  eventId: string,
+  member: Member,
+  actor: { id: string | null; name: string | null },
+): Promise<void> {
+  try {
+    if (!member.team) return;
+    const team = member.team;
+    const q = await db.qualifier.findUnique({
+      where: { eventId },
+      include: {
+        event: { select: { title: true, eventDate: true, location: true } },
+      },
+    });
+    if (!q) return;
+    const invited = await invitedLog();
+    if (
+      !autoInviteDue({
+        qualifier: q,
+        isTestTeam: team.isTest ?? false,
+        invited,
+        registrationId: member.id,
+        teamId: team.id,
+      })
+    )
+      return;
+    await sendInviteToMember(q, member, actor, invited);
+  } catch (error) {
+    console.error("Qualifier auto-invite skipped:", error);
+  }
 }
 
 /** Test sends: every test-team member gets the mails `build` makes, marked
