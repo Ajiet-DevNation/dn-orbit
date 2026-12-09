@@ -16,8 +16,9 @@ import "dotenv/config";
 import { db } from "../lib/db";
 import { qualifierSecret, secretCheck } from "../lib/qualifier";
 import {
+  hasInvite,
   INVITE_BATCH,
-  invitedIds,
+  invitedLog,
   sendRealInvites,
   teamMembers,
 } from "../lib/qualifier-send";
@@ -38,10 +39,12 @@ async function main() {
 
   const [members, done] = await Promise.all([
     teamMembers(q.eventId, false),
-    invitedIds(),
+    invitedLog(),
   ]);
+  const invited = (id: string, teamId: string | null) =>
+    hasInvite(done, id, teamId);
   console.log(
-    `Mode: ${DRY_RUN ? "DRY RUN" : "SEND"} · ${members.length} real team members, ${members.filter((m) => done.has(m.id)).length} already invited`,
+    `Mode: ${DRY_RUN ? "DRY RUN" : "SEND"} · ${members.length} real team members, ${members.filter((m) => invited(m.id, m.team?.id ?? null)).length} already invited`,
   );
   console.log(
     `Secret check: ${secretCheck(qualifierSecret())} (must match "secret check" in the admin answers panel)`,
@@ -49,7 +52,7 @@ async function main() {
   if (DRY_RUN) {
     for (const m of members)
       console.log(
-        `  ${done.has(m.id) ? "already invited" : "would email"} ${m.name} (${m.team?.name})`,
+        `  ${invited(m.id, m.team?.id ?? null) ? "already invited" : "would email"} ${m.name} (${m.team?.name})`,
       );
     return;
   }

@@ -61,9 +61,11 @@ import {
 } from "./qualifier-orrery";
 import { encodePng } from "./qualifier-png";
 import {
-  invitedId,
+  hasInvite,
+  type InvitedLog,
   inviteFor,
   inviteSummary,
+  parseInviteSummary,
   testSubject,
 } from "./qualifier-send";
 import {
@@ -749,11 +751,32 @@ describe("qualifier sends", () => {
     },
   };
 
-  it("reads back the registration an invite row names", () => {
+  it("reads back the registration and team an invite row names", () => {
     const id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    expect(invitedId(inviteSummary(id))).toBe(id);
-    expect(invitedId("Qualifier invite sent to registration x")).toBeNull();
-    expect(invitedId(`${inviteSummary(id)} extra`)).toBeNull();
+    const team = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    expect(parseInviteSummary(inviteSummary(id, team))).toEqual({
+      registrationId: id,
+      teamId: team,
+    });
+    // Rows written before the team was recorded still parse, team unknown.
+    expect(
+      parseInviteSummary(`Qualifier invite sent to registration ${id}`),
+    ).toEqual({ registrationId: id, teamId: null });
+    expect(
+      parseInviteSummary("Qualifier invite sent to registration x"),
+    ).toBeNull();
+    expect(parseInviteSummary(`${inviteSummary(id, team)} extra`)).toBeNull();
+  });
+
+  it("counts legacy rows as invited for any team, new rows per team", () => {
+    const log: InvitedLog = {
+      teams: new Set(["r1:t1"]),
+      legacy: new Set(["r2"]),
+    };
+    expect(hasInvite(log, "r1", "t1")).toBe(true);
+    expect(hasInvite(log, "r1", "t2")).toBe(false); // recreated team: not invited
+    expect(hasInvite(log, "r2", "t9")).toBe(true); // legacy: invited before this change
+    expect(hasInvite(log, "r3", "t1")).toBe(false);
   });
 
   it("invites carry the team's own password and the IST window", () => {

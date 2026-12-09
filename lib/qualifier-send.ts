@@ -16,14 +16,46 @@ import { rateLimitDb } from "./rate-limit-db";
 import { teamDecisionMail } from "./team-mail";
 import type { TeamDecision } from "./teams";
 
-/** Audit action of a sent invite; its summary names the registration. */
+/** Audit action of a sent invite; its summary names the registration and
+ *  the team it was invited to (the invite carries that team's password, so
+ *  a recreated team needs a fresh invite). */
 export const INVITE_ACTION = "qualifier.invite.pass";
-export const inviteSummary = (registrationId: string) =>
-  `Qualifier invite sent to registration ${registrationId}`;
-const INVITED_ID = /registration ([0-9a-f-]{36})$/;
-/** The registration an invite audit row names, or null. */
-export const invitedId = (summary: string) =>
-  INVITED_ID.exec(summary)?.[1] ?? null;
+export const inviteSummary = (registrationId: string, teamId: string) =>
+  `Qualifier invite sent to registration ${registrationId} for team ${teamId}`;
+const INVITED_RE =
+  /^Qualifier invite sent to registration ([0-9a-f-]{36})(?: for team ([0-9a-f-]{36}))?$/;
+/** The registration (and, in rows written after the team was recorded, the
+ *  team) an invite audit row names, or null for any other summary. Rows
+ *  from before the team was recorded parse with `teamId: null`. */
+export function parseInviteSummary(summary: string): {
+  registrationId: string;
+  teamId: string | null;
+} | null {
+  const m = INVITED_RE.exec(summary);
+  return m ? { registrationId: m[1], teamId: m[2] ?? null } : null;
+}
+
+/** Invites already sent, read back from the audit rows sends leave.
+ *  `teams` holds `registrationId:teamId` pairs (new rows); `legacy` holds
+ *  registration ids from rows written before summaries named the team —
+ *  those people were invited, for whichever team they were in then. */
+export interface InvitedLog {
+  teams: Set<string>;
+  legacy: Set<string>;
+}
+
+/** Whether this registration already has its invite for this team
+ *  (or, on a legacy row, for any team). */
+export function hasInvite(
+  log: InvitedLog,
+  registrationId: string,
+  teamId: string | null,
+): boolean {
+  return (
+    log.legacy.has(registrationId) ||
+    (teamId != null && log.teams.has(`${registrationId}:${teamId}`))
+  );
+}
 
 /** Invites sent per request: well inside a function's time limit. */
 export const INVITE_BATCH = 5;
@@ -91,13 +123,21 @@ export function teamMembers(eventId: string, test: boolean) {
   });
 }
 
-/** Registration ids already invited, from the audit rows sends leave. */
-export async function invitedIds(): Promise<Set<string>> {
+/** Invites already sent, from the audit rows sends leave. */
+export async function invitedLog(): Promise<InvitedLog> {
   const rows = await db.auditLog.findMany({
     where: { action: INVITE_ACTION },
     select: { summary: true },
   });
-  return new Set(rows.flatMap((r) => invitedId(r.summary) ?? []));
+  const log: InvitedLog = { teams: new Set(), legacy: new Set() };
+  for (const r of rows) {
+    const parsed = parseInviteSummary(r.summary);
+    if (!parsed) continue;
+    if (parsed.teamId)
+      log.teams.add(`${parsed.registrationId}:${parsed.teamId}`);
+    else log.legacy.add(parsed.registrationId);
+  }
+  return log;
 }
 
 export interface SendResult {
@@ -118,13 +158,19 @@ export async function sendRealInvites(
 ): Promise<SendResult> {
   const [members, done] = await Promise.all([
     teamMembers(q.eventId, false),
-    invitedIds(),
+    invitedLog(),
   ]);
-  const due = members.filter((m) => !done.has(m.id));
+  const due = members.filter((m) => !hasInvite(done, m.id, m.team?.id ?? null));
   const key = qualifierSecret();
   let sent = 0;
   let failed = 0;
   for (const m of due.slice(0, limit)) {
+    // teamMembers only returns members of a team; this guards the type,
+    // and a teamless member has no team password to send anyway.
+    if (!m.team) {
+      failed++;
+      continue;
+    }
     const hold = await rateLimitDb(`qual-invite-send:${m.id}`, 1, SEND_HOLD_MS);
     if (!hold.ok) {
       failed++;
@@ -138,7 +184,7 @@ export async function sendRealInvites(
     await db.auditLog.create({
       data: {
         action: INVITE_ACTION,
-        summary: inviteSummary(m.id),
+        summary: inviteSummary(m.id, m.team.id),
         actorId: actor.id,
         actorName: actor.name,
       },
