@@ -15,6 +15,7 @@ import { registrationClosed } from "@/lib/event-order";
 import { parseFormSchema } from "@/lib/forms";
 import { SITE_URL, sendMail } from "@/lib/mail";
 import { invalidatePublic, PUBLIC_TAG } from "@/lib/public-tags";
+import { sendAutoInvite } from "@/lib/qualifier-send";
 import { rateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
 import { mailAllowed } from "@/lib/rate-limit-db";
 import { isLockTimeout } from "@/lib/register";
@@ -50,6 +51,9 @@ import {
 type Params = { params: Promise<{ id: string }> };
 
 type TeamResult = {
+  /** Server-side only (never in the response): who the auto-invite is for. */
+  teamId: string;
+  isTest: boolean;
   name: string;
   code: string;
   size: number;
@@ -162,6 +166,8 @@ async function assignTeam(
     return {
       ok: true,
       team: {
+        teamId: team.id,
+        isTest: team.isTest,
         name: team.name,
         code,
         size: 1,
@@ -180,6 +186,7 @@ async function assignTeam(
       code: true,
       matchValue: true,
       decision: true,
+      isTest: true,
       _count: { select: { members: true } },
       members: { orderBy: { registeredAt: "asc" }, select: { name: true } },
     },
@@ -217,6 +224,8 @@ async function assignTeam(
   return {
     ok: true,
     team: {
+      teamId: team.id,
+      isTest: team.isTest,
       name: team.name,
       code: team.code,
       size: team._count.members + 1,
@@ -361,18 +370,30 @@ export async function POST(req: NextRequest, { params }: Params) {
     organizersPick: organizersPick(config),
   });
   // After the response: the team is saved either way, and a slow mail API
-  // shouldn't hold the spinner. sendMail never throws.
+  // shouldn't hold the spinner. sendMail never throws. The two mails are
+  // attempted independently: the team mail is capped (public-form mail), but
+  // a capped or failed team mail must not swallow the qualifier invite,
+  // which is deliberately uncapped (lib/qualifier-send.ts).
   after(async () => {
     try {
       if (!(await mailAllowed(registration.email)).ok) {
         console.error("Team mail skipped: daily mail cap reached");
-        return;
+      } else {
+        await sendMail({ to: registration.email, ...mail });
       }
     } catch (error) {
       console.error("Team mail skipped: mail cap check failed:", error);
-      return;
     }
-    await sendMail({ to: registration.email, ...mail });
+    await sendAutoInvite(
+      eventId,
+      {
+        id: registration.id,
+        name: registration.name,
+        email: registration.email,
+        team: { id: team.teamId, name: team.name, isTest: team.isTest },
+      },
+      { id: session?.user.id ?? null, name: registration.name },
+    );
   });
 
   return NextResponse.json({

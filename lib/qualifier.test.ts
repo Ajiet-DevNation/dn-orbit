@@ -61,9 +61,13 @@ import {
 } from "./qualifier-orrery";
 import { encodePng } from "./qualifier-png";
 import {
-  invitedId,
+  autoInviteDue,
+  hasInvite,
+  type InvitedLog,
   inviteFor,
+  inviteHoldKey,
   inviteSummary,
+  parseInviteSummary,
   testSubject,
 } from "./qualifier-send";
 import {
@@ -749,11 +753,67 @@ describe("qualifier sends", () => {
     },
   };
 
-  it("reads back the registration an invite row names", () => {
+  it("reads back the registration and team an invite row names", () => {
     const id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    expect(invitedId(inviteSummary(id))).toBe(id);
-    expect(invitedId("Qualifier invite sent to registration x")).toBeNull();
-    expect(invitedId(`${inviteSummary(id)} extra`)).toBeNull();
+    const team = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    expect(parseInviteSummary(inviteSummary(id, team))).toEqual({
+      registrationId: id,
+      teamId: team,
+    });
+    // Rows written before the team was recorded still parse, team unknown.
+    expect(
+      parseInviteSummary(`Qualifier invite sent to registration ${id}`),
+    ).toEqual({ registrationId: id, teamId: null });
+    expect(
+      parseInviteSummary("Qualifier invite sent to registration x"),
+    ).toBeNull();
+    expect(parseInviteSummary(`${inviteSummary(id, team)} extra`)).toBeNull();
+  });
+
+  it("counts legacy rows as invited for any team, new rows per team", () => {
+    const log: InvitedLog = {
+      teams: new Set(["r1:t1"]),
+      legacy: new Set(["r2"]),
+    };
+    expect(hasInvite(log, "r1", "t1")).toBe(true);
+    expect(hasInvite(log, "r1", "t2")).toBe(false); // recreated team: not invited
+    expect(hasInvite(log, "r2", "t9")).toBe(true); // legacy: invited before this change
+    expect(hasInvite(log, "r3", "t1")).toBe(false);
+  });
+
+  it("auto-invite is due only while open, for real teams not yet invited", () => {
+    const win = {
+      startsAt: new Date("2026-12-09T15:30:00Z"),
+      endsAt: new Date("2026-12-10T18:29:59Z"),
+    };
+    const invited: InvitedLog = {
+      teams: new Set(["r1:t1"]),
+      legacy: new Set(),
+    };
+    const due = (over: Partial<Parameters<typeof autoInviteDue>[0]>) =>
+      autoInviteDue({
+        qualifier: win,
+        isTestTeam: false,
+        invited,
+        registrationId: "r2",
+        teamId: "t1",
+        now: new Date("2026-12-09T16:00:00Z"),
+        ...over,
+      });
+    expect(due({})).toBe(true);
+    expect(due({ qualifier: null })).toBe(false);
+    expect(due({ now: new Date("2026-12-09T15:29:59Z") })).toBe(false); // not open yet
+    expect(due({ now: win.startsAt })).toBe(true); // opens at startsAt
+    expect(due({ now: win.endsAt })).toBe(false); // over at endsAt
+    expect(due({ isTestTeam: true })).toBe(false);
+    expect(due({ registrationId: "r1" })).toBe(false); // already invited, this team
+    expect(due({ registrationId: "r1", teamId: "t2" })).toBe(true); // recreated team
+  });
+
+  it("send holds are per registration and team, so a recreated team is not held by the old invite", () => {
+    expect(inviteHoldKey("r1", "t1")).toBe("qual-invite-send:r1:t1");
+    expect(inviteHoldKey("r1", "t2")).not.toBe(inviteHoldKey("r1", "t1"));
+    expect(inviteHoldKey("r2", "t1")).not.toBe(inviteHoldKey("r1", "t1"));
   });
 
   it("invites carry the team's own password and the IST window", () => {

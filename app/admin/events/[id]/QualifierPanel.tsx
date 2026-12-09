@@ -303,7 +303,7 @@ export function QualifierPanel({
         </div>
         <EmailRow
           title="INVITES"
-          note={`${invites.sent} of ${invites.total} members invited. Each mail has the team's password. People who join later: press again.`}
+          note={`${invites.sent} of ${invites.total} members invited. Each mail has the team's password. People who join while the qualifier is open are emailed automatically; press again for anyone missed, or to send before it opens.`}
         >
           <button
             type="button"
