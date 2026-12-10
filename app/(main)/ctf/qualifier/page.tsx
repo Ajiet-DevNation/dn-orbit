@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PixelArrow } from "@/components/ui/PixelIcons";
-import { WAITLIST_SIZE, YEAR_GROUPS } from "@/lib/qualifier";
+import { WAITLIST_SIZE } from "@/lib/qualifier";
 import {
   FREEZE_MS,
   HINT_SHARE,
@@ -41,7 +41,6 @@ const IST = new Intl.DateTimeFormat("en-IN", {
 // Every number comes from the qualifier row or the constants the API
 // enforces, so the rules can't drift from what actually happens.
 function rules(q: QualifierInfo) {
-  const perYear = Math.floor(q.seats / YEAR_GROUPS.length);
   return [
     "Play as a team. Any member can capture a lock for the whole team.",
     "Flags look like DN{...}. Some locks want a word or a number instead: the lock says which.",
@@ -53,8 +52,8 @@ function rules(q: QualifierInfo) {
     "Hints and tries are shared by your whole team. A hint one member takes costs the team, and every member's tries count toward the same limits.",
     `The board freezes for the last ${FREEZE_MS / 60_000} minutes. Your own score stays live.`,
     "Ties go to the team that reached its score first.",
-    `${q.seats} teams are picked: the top ${perYear} of each year group (4th years count with 3rd), then the best of the rest. A team is in the year most of its members are in.`,
-    `To be picked, a team needs ${q.teamConfig.minSize} members and more than 0 points. The next ${WAITLIST_SIZE} teams go on a waiting list.`,
+    `The top ${q.seats} teams on the final board are picked, and the next ${WAITLIST_SIZE} go on a waiting list. Year of study doesn't matter.`,
+    `To be picked or waitlisted, a team needs ${q.teamConfig.minSize} members and more than 0 points. A team without both is skipped.`,
     "After the qualifier closes, picked and waitlisted teams get an email, and this board marks the picked teams.",
   ];
 }

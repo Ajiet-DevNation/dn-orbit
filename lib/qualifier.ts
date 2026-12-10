@@ -341,21 +341,16 @@ export function rankTeams<T extends TeamResult>(
   return scored;
 }
 
-// ── Year groups and the proposed shortlist ───────────────────────────────────
+// ── Year groups (admin roster, board tabs) and the proposed shortlist ───────
 
-export const YEAR_GROUPS = ["1st", "2nd", "3rd"] as const;
-export type YearGroup = (typeof YEAR_GROUPS)[number];
-
-/** Count answers per group after `normalize`; the groups are walked in
- *  order, so a tie keeps the first (younger) year. */
+/** Count answers per group; the groups are walked in order, so a tie keeps
+ *  the first (younger) year. */
 function majorityGroup<G extends string>(
   years: unknown[],
   groups: readonly G[],
-  normalize: (y: unknown) => unknown = (y) => y,
 ): G | null {
   const counts = new Map<G, number>();
-  for (const y of years) {
-    const g = normalize(y);
+  for (const g of years) {
     if ((groups as readonly unknown[]).includes(g))
       counts.set(g as G, (counts.get(g as G) ?? 0) + 1);
   }
@@ -365,18 +360,12 @@ function majorityGroup<G extends string>(
   return best;
 }
 
-/** The year most members are in (4th counts as 3rd); a tie goes to the
- *  younger year. Null when nobody answered. Seat grouping. */
-export function yearGroup(years: unknown[]): YearGroup | null {
-  return majorityGroup(years, YEAR_GROUPS, (y) => (y === "4th" ? "3rd" : y));
-}
-
-/** Board display years: 1st–4th each on their own board. */
+/** Display years: 1st–4th, each its own group. Seats ignore them. */
 export const BOARD_YEAR_GROUPS = ["1st", "2nd", "3rd", "4th"] as const;
 export type BoardYearGroup = (typeof BOARD_YEAR_GROUPS)[number];
 
-/** The year most members are in, 4th kept separate (unlike `yearGroup`);
- *  a tie goes to the younger year. Null when nobody answered. */
+/** The year most members are in; a tie goes to the younger year. Null when
+ *  nobody answered. */
 export function displayYearGroup(years: unknown[]): BoardYearGroup | null {
   return majorityGroup(years, BOARD_YEAR_GROUPS);
 }
@@ -415,10 +404,11 @@ export type Proposal = "shortlisted" | "waitlisted" | null;
 /** Teams after the shortlist that get the waiting-list email. */
 export const WAITLIST_SIZE = 3;
 
-/** Equal seats per year group from the ranking, spare seats to the best
- *  remaining teams; the next WAITLIST_SIZE best are waitlisted and everyone
- *  else gets no decision (and no email). Only teams with `minSize` members
- *  and a score above 0 can be picked. Pass real teams only, not test teams. */
+/** The top `seats` teams on the leaderboard are shortlisted and the next
+ *  `waitlist` are waitlisted; everyone else gets no decision (and no email).
+ *  Only teams with `minSize` members and a score above 0 can be picked or
+ *  waitlisted: the rest are skipped, not counted. `ranked` must be in
+ *  rankTeams order. Pass real teams only, not test teams. */
 export function proposeShortlist(
   ranked: Ranked[],
   seats: number,
@@ -426,27 +416,12 @@ export function proposeShortlist(
   waitlist = WAITLIST_SIZE,
 ): Map<string, Proposal> {
   const out = new Map<string, Proposal>(ranked.map((t) => [t.id, null]));
-  const eligible = ranked.filter((t) => t.size >= minSize && t.score > 0);
-  const perGroup = Math.floor(seats / YEAR_GROUPS.length);
-  for (const g of YEAR_GROUPS)
-    eligible
-      .filter((t) => yearGroup(t.years) === g)
-      .slice(0, perGroup)
-      .forEach((t) => {
-        out.set(t.id, "shortlisted");
-      });
-  let taken = [...out.values()].filter((p) => p === "shortlisted").length;
-  let waiting = 0;
-  for (const t of eligible) {
-    if (out.get(t.id) === "shortlisted") continue;
-    if (taken < seats) {
-      out.set(t.id, "shortlisted");
-      taken++;
-    } else if (waiting < waitlist) {
-      out.set(t.id, "waitlisted");
-      waiting++;
-    } else break;
-  }
+  ranked
+    .filter((t) => t.size >= minSize && t.score > 0)
+    .slice(0, seats + waitlist)
+    .forEach((t, i) => {
+      out.set(t.id, i < seats ? "shortlisted" : "waitlisted");
+    });
   return out;
 }
 

@@ -14,7 +14,7 @@ import {
 import { freezesAt } from "./qualifier-locks";
 import type { TeamDecision } from "./teams";
 
-/** The form field teams are balanced on: "Year of study". */
+/** The "Year of study" form field: the admin roster and board year tabs. */
 const YEAR_FIELD_LABEL = /\byear\b/i;
 
 export function yearFieldId(formSchema: unknown): string | null {
@@ -31,8 +31,8 @@ export interface LoadedTeam extends TeamResult {
 }
 
 /** Every team with its captures and hints. Given the event's form, it also
- *  loads each member's year, which the shortlist and the board's year tabs
- *  need. The admin caller already has the form, so no second event read. */
+ *  loads each member's year, which the admin roster and the board's year
+ *  tabs show. The admin caller already has the form, so no second event read. */
 export async function loadResults(
   eventId: string,
   formSchema?: unknown,
@@ -90,7 +90,7 @@ export interface Board {
   /** The window is over and the shortlist is out: the final board. */
   announced: boolean;
   rows: BoardRow[];
-  /** The viewer's team, always live. `group` picks its default board tab. */
+  /** The viewer's team, always live. `group` stars its year tab. */
   mine: {
     score: number;
     solved: number[];

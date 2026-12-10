@@ -25,7 +25,7 @@ export interface QualifierRow {
   name: string;
   /** A club test team: ranked apart, never picked or emailed for real. */
   isTest: boolean;
-  /** "1st", "2nd", "3rd" (4th counts as 3rd), or null with no year answers. */
+  /** Majority year, "1st" to "4th", or null with no year answers. */
   group: string | null;
   rank: number;
   score: number;
@@ -87,8 +87,8 @@ type Run = (label: string, job: () => Promise<void>) => Promise<void>;
 type Confirm = ReturnType<typeof useConfirm>["confirm"];
 
 /** Qualifier controls and results on the roster: the real and test windows,
- *  the emails (each with a test send to test teams), the ranking per year
- *  group with the proposed shortlist, and each team's answers. Admins only. */
+ *  the emails (each with a test send to test teams), the leaderboard with
+ *  the proposed shortlist, and each team's answers. Admins only. */
 export function QualifierPanel({
   eventId,
   rows,
@@ -118,11 +118,8 @@ export function QualifierPanel({
       label: "TEST TEAMS · HIDDEN FROM PLAYERS, NEVER PICKED",
       rows: tests,
     },
-    ...["1st", "2nd", "3rd"].map((g) => ({
-      label: `${g.toUpperCase()} YEAR${g === "3rd" ? " (+4TH)" : ""}`,
-      rows: real.filter((r) => r.group === g),
-    })),
-    { label: "NO YEAR GIVEN", rows: real.filter((r) => r.group == null) },
+    // Already in rank order (page.tsx ranks them with rankTeams).
+    { label: "LEADERBOARD", rows: real },
   ].filter((g) => g.rows.length > 0);
 
   // Every real team whose decision differs from the proposal, including an
@@ -366,6 +363,7 @@ export function QualifierPanel({
                 <tr className="retro text-[7px] tracking-widest text-zinc-500">
                   <th className="py-2 pr-3 font-normal">RANK</th>
                   <th className="py-2 pr-3 font-normal">TEAM</th>
+                  <th className="py-2 pr-3 font-normal">YEAR</th>
                   <th className="py-2 pr-3 font-normal">PTS</th>
                   <th className="py-2 pr-3 font-normal">LOCKS</th>
                   <th className="py-2 pr-3 font-normal">HINTS</th>
@@ -388,6 +386,9 @@ export function QualifierPanel({
                     <td className="py-2 pr-3 text-white">
                       {r.name}
                       <span className="ml-2 text-zinc-500">({r.size})</span>
+                    </td>
+                    <td className="py-2 pr-3 text-zinc-400">
+                      {r.group ?? "—"}
                     </td>
                     <td className="py-2 pr-3">{r.score}</td>
                     <td className="py-2 pr-3">

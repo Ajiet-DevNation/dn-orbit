@@ -23,7 +23,6 @@ import {
   teamPassword,
   terminalFor,
   verifyRun,
-  yearGroup,
 } from "./qualifier";
 import {
   BARCODE_H,
@@ -649,27 +648,17 @@ describe("test team window", () => {
   });
 });
 
-describe("year groups", () => {
-  it("takes the majority, the younger year on a tie, 4th with 3rd", () => {
-    expect(yearGroup(["3rd", "3rd", "1st"])).toBe("3rd");
-    expect(yearGroup(["3rd", "3rd", "1st", "1st", "2nd"])).toBe("1st");
-    expect(yearGroup(["4th", "4th", "2nd"])).toBe("3rd");
-    expect(yearGroup(["4th", "3rd", "2nd", "2nd"])).toBe("2nd");
-    expect(yearGroup([null, ""])).toBeNull();
-    expect(yearGroup([])).toBeNull();
-  });
-});
-
 describe("display year groups", () => {
-  it("keeps 4th separate, unlike the seat grouping", () => {
+  it("keeps 4th separate from 3rd", () => {
     expect(displayYearGroup(["4th", "4th", "2nd"])).toBe("4th");
-    expect(yearGroup(["4th", "4th", "2nd"])).toBe("3rd"); // seats: unchanged
+    expect(displayYearGroup(["4th", "3rd", "2nd", "2nd"])).toBe("2nd");
   });
 
   it("takes the majority, the younger year on a tie", () => {
     expect(displayYearGroup(["3rd", "3rd", "1st"])).toBe("3rd");
     expect(displayYearGroup(["4th", "3rd"])).toBe("3rd");
     expect(displayYearGroup(["2nd", "1st"])).toBe("1st");
+    expect(displayYearGroup(["3rd", "3rd", "1st", "1st", "2nd"])).toBe("1st");
     expect(displayYearGroup([null, "", "5th"])).toBeNull();
     expect(displayYearGroup([])).toBeNull();
     expect(BOARD_YEAR_GROUPS).toEqual(["1st", "2nd", "3rd", "4th"]);
@@ -731,18 +720,28 @@ describe("proposeShortlist", () => {
     hints: [],
   });
 
-  it("gives each year 4 of 12 seats by rank", () => {
-    const teams = ["1st", "2nd", "3rd"].flatMap((y) =>
-      Array.from({ length: 6 }, (_, i) => team(`${y}-${i}`, 600 - i * 50, y)),
-    );
-    const p = proposeShortlist(rankTeams(teams), 12, 4);
-    for (const y of ["1st", "2nd", "3rd"]) {
-      for (let i = 0; i < 4; i++)
-        expect(p.get(`${y}-${i}`)).toBe("shortlisted");
-      // Each year's 5th team ties on points; the 3 of them are the waitlist.
-      expect(p.get(`${y}-4`)).toBe("waitlisted");
-      expect(p.get(`${y}-5`)).toBeNull();
-    }
+  it("seats the top 12 by rank, whatever their year", () => {
+    // 3rd-years hold the top 10, so they take 10 of the 12 seats.
+    const teams = [
+      ...Array.from({ length: 10 }, (_, i) =>
+        team(`third-${i}`, 900 - i * 10, "3rd"),
+      ),
+      ...Array.from({ length: 5 }, (_, i) =>
+        team(`second-${i}`, 500 - i * 10, "2nd"),
+      ),
+      team("first-a", 100, "1st"),
+    ];
+    const ranked = rankTeams(teams);
+    const p = proposeShortlist(ranked, 12, 4);
+    const of = (d: string | null) =>
+      ranked.filter((t) => p.get(t.id) === d).map((t) => t.id);
+    expect(of("shortlisted")).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => `third-${i}`),
+      "second-0",
+      "second-1",
+    ]);
+    expect(of("waitlisted")).toEqual(["second-2", "second-3", "second-4"]);
+    expect(p.get("first-a")).toBeNull();
   });
 
   it("waitlists only the next 3 best teams; the rest get no decision", () => {
@@ -759,25 +758,32 @@ describe("proposeShortlist", () => {
     expect(proposeShortlist(ranked, 12, 4, 0).get("t12")).toBeNull();
   });
 
-  it("hands a short group's seats to the best remaining teams", () => {
-    const teams = [
-      team("first-a", 100, "1st"),
-      ...Array.from({ length: 10 }, (_, i) =>
-        team(`third-${i}`, 900 - i * 10, "3rd"),
-      ),
-      ...Array.from({ length: 5 }, (_, i) =>
-        team(`second-${i}`, 500 - i * 10, "2nd"),
-      ),
-    ];
-    const p = proposeShortlist(rankTeams(teams), 12, 4);
-    const picked = [...p]
-      .filter(([, v]) => v === "shortlisted")
-      .map(([k]) => k);
-    expect(picked).toHaveLength(12);
-    expect(picked).toContain("first-a");
-    // 4 of 2nd, then the spare 3 seats go to the next best: 3rd-years.
-    expect(picked.filter((k) => k.startsWith("second"))).toHaveLength(4);
-    expect(picked.filter((k) => k.startsWith("third"))).toHaveLength(7);
+  it("skips ineligible teams, so the next eligible ones move up", () => {
+    // Rank 2 (3 members) and a 0-point team never take a place.
+    const teams = Array.from({ length: 16 }, (_, i) =>
+      team(`t${i}`, 900 - i * 10, "1st", i === 1 ? 3 : 4),
+    );
+    teams.push(team("zero", 0, "2nd"));
+    const ranked = rankTeams(teams);
+    const p = proposeShortlist(ranked, 12, 4);
+    const of = (d: string | null) =>
+      ranked.filter((t) => p.get(t.id) === d).map((t) => t.id);
+    expect(of("shortlisted")).toEqual(
+      [0, ...Array.from({ length: 11 }, (_, i) => i + 2)].map((i) => `t${i}`),
+    );
+    expect(of("waitlisted")).toEqual(["t13", "t14", "t15"]);
+    expect(of(null)).toEqual(["t1", "zero"]);
+  });
+
+  it("follows the seat count it is given", () => {
+    const ranked = rankTeams(
+      Array.from({ length: 10 }, (_, i) => team(`t${i}`, 900 - i * 10, "1st")),
+    );
+    const p = proposeShortlist(ranked, 5, 4);
+    expect(ranked.filter((t) => p.get(t.id) === "shortlisted")).toHaveLength(5);
+    expect(p.get("t5")).toBe("waitlisted");
+    expect(p.get("t7")).toBe("waitlisted");
+    expect(p.get("t8")).toBeNull();
   });
 
   it("never seats a small team or one that scored nothing", () => {
