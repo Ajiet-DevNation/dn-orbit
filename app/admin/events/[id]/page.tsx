@@ -30,7 +30,7 @@ const MAX_ROSTER_ROWS = 300;
 const MAX_TEAM_ROSTER_ROWS = 3000;
 
 const CARD_FIELD_LABEL = /\b(phone|mobile|branch|department|year)\b/i;
-// The answer teams are balanced on when shortlisting (CTF 2.0: year of study).
+// Year of study, shown per team on the roster (CTF 2.0).
 const YEAR_FIELD_LABEL = /\byear\b/i;
 
 export default async function AdminEventRosterPage({

@@ -7,7 +7,7 @@ import { asOf, rankTeams, type TeamResult } from "./qualifier";
 import { freezesAt } from "./qualifier-locks";
 import type { TeamDecision } from "./teams";
 
-/** The form field teams are balanced on: "Year of study". */
+/** The "Year of study" form field, shown per team to admins. */
 const YEAR_FIELD_LABEL = /\byear\b/i;
 
 export function yearFieldId(formSchema: unknown): string | null {
@@ -24,8 +24,8 @@ export interface LoadedTeam extends TeamResult {
 }
 
 /** Every team with its captures and hints. Given the event's form, it also
- *  loads each member's year, which only the shortlist needs; the board skips
- *  it. The caller already has the form, so no second event read. */
+ *  loads each member's year, which only the admin roster shows; the board
+ *  skips it. The caller already has the form, so no second event read. */
 export async function loadResults(
   eventId: string,
   formSchema?: unknown,
