@@ -68,28 +68,43 @@ export function HubClient({
   return (
     // Phone: team, locks, board. Laptop: locks left, team and board right.
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr] lg:items-start">
-      <Panel label="YOUR TEAM" className="lg:col-start-2 lg:row-start-1">
-        <div className="flex items-end justify-between gap-3">
-          <span className="retro text-3xl text-white">
-            {mine?.score ?? 0}
-            <span className="ml-2 text-[10px] text-muted-foreground">PTS</span>
-          </span>
-          <span className="retro text-[10px] text-brand-light">
-            {mine?.solved.length ?? 0} / {locks.length} LOCKS
-          </span>
-        </div>
-        <div className="flex gap-1.5" aria-hidden>
-          {locks.map((l) => (
-            <span
-              key={l.n}
-              className={`h-3 flex-1 border-2 ${mine?.solved.includes(l.n) ? "border-brand bg-brand" : "border-white/15"}`}
-            />
-          ))}
-        </div>
-        {(mine?.hints.length ?? 0) > 0 && (
-          <span className="text-[11px] text-muted-foreground">
-            {mine?.hints.length} hint{mine?.hints.length === 1 ? "" : "s"} taken
-          </span>
+      <Panel
+        label={mine ? "YOUR TEAM" : "ADMIN SPECTATOR"}
+        className="lg:col-start-2 lg:row-start-1"
+      >
+        {mine ? (
+          <>
+            <div className="flex items-end justify-between gap-3">
+              <span className="retro text-3xl text-white">
+                {mine.score}
+                <span className="ml-2 text-[10px] text-muted-foreground">
+                  PTS
+                </span>
+              </span>
+              <span className="retro text-[10px] text-brand-light">
+                {mine.solved.length} / {locks.length} LOCKS
+              </span>
+            </div>
+            <div className="flex gap-1.5" aria-hidden>
+              {locks.map((l) => (
+                <span
+                  key={l.n}
+                  className={`h-3 flex-1 border-2 ${mine.solved.includes(l.n) ? "border-brand bg-brand" : "border-white/15"}`}
+                />
+              ))}
+            </div>
+            {mine.hints.length > 0 && (
+              <span className="text-[11px] text-muted-foreground">
+                {mine.hints.length} hint{mine.hints.length === 1 ? "" : "s"}{" "}
+                taken
+              </span>
+            )}
+          </>
+        ) : (
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Spectating the board as an admin. You have no team score here — use
+            the year tabs on the board.
+          </p>
         )}
       </Panel>
       <Panel

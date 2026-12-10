@@ -12,6 +12,7 @@ import {
   teamWindowState,
 } from "@/lib/qualifier-locks";
 import {
+  boardAdminId,
   currentPlayer,
   currentQualifier,
   type QualifierInfo,
@@ -75,6 +76,8 @@ export default async function QualifierHub({
     );
 
   const player = await currentPlayer(q.eventId);
+  // Admins spectate the board even without a team/password (see HubClient).
+  const isAdmin = (await boardAdminId()) !== null;
   // A test team sees the window open from now until the real end.
   const isTest = !!player?.team?.isTest;
   const state = teamWindowState(q, isTest);
@@ -92,7 +95,7 @@ export default async function QualifierHub({
     </>
   );
 
-  if (!player?.team)
+  if (!player?.team && !isAdmin)
     return (
       <QualifierShell title="REGISTERED TEAMS ONLY" subtitle={intro}>
         {link === "expired" && (
@@ -123,7 +126,8 @@ export default async function QualifierHub({
     );
 
   // Before the window the sealed page shows nothing secret, so no password.
-  if (!player.unlocked && state !== "before")
+  // Admins skip both gates: they spectate read-only, team or not.
+  if (player?.team && !player.unlocked && !isAdmin && state !== "before")
     return (
       <QualifierShell title="CREW PASSWORD" subtitle={intro}>
         <Panel>
@@ -133,17 +137,25 @@ export default async function QualifierHub({
       </QualifierShell>
     );
 
-  const team = player.team;
+  const team = player?.team ?? null;
   const subtitle = (
     <div className="flex flex-col gap-3">
       <p>{intro}</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Chip>
-          CREW <span className="text-white">{team.name}</span>
-        </Chip>
-        <Chip>
-          {team.size} MEMBER{team.size === 1 ? "" : "S"}
-        </Chip>
+        {team ? (
+          <>
+            <Chip>
+              CREW <span className="text-white">{team.name}</span>
+            </Chip>
+            <Chip>
+              {team.size} MEMBER{team.size === 1 ? "" : "S"}
+            </Chip>
+          </>
+        ) : (
+          <Chip>
+            ADMIN <span className="text-white">SPECTATING</span>
+          </Chip>
+        )}
         {state === "before" && (
           <Chip>
             <Countdown
@@ -158,7 +170,7 @@ export default async function QualifierHub({
           </Chip>
         )}
       </div>
-      {team.isTest && (
+      {team?.isTest && (
         <p className="border-2 border-[#facc15]/40 bg-[#facc15]/[0.06] p-3 text-xs leading-relaxed text-[#facc15]">
           TEST TEAM.{" "}
           {win.startsAt
@@ -167,7 +179,7 @@ export default async function QualifierHub({
           Other teams don&apos;t see you on the board, and you are never picked.
         </p>
       )}
-      {team.size < q.teamConfig.minSize && !team.isTest && (
+      {team && team.size < q.teamConfig.minSize && !team.isTest && (
         <p className="text-xs text-[#facc15]">
           Your team has {team.size} of the {q.teamConfig.minSize} members it
           needs to be picked. You can still play; bring teammates in before
@@ -177,7 +189,8 @@ export default async function QualifierHub({
     </div>
   );
 
-  if (state === "before")
+  // Admins preview the hub (locks stay unlinked) even before the window.
+  if (state === "before" && !isAdmin)
     return (
       <QualifierShell title="THE PERIMETER IS SEALED" subtitle={subtitle}>
         <Panel label="RULES">
@@ -198,11 +211,17 @@ export default async function QualifierHub({
       </QualifierShell>
     );
 
-  const board = await boardFor(q, team.id);
+  const board = await boardFor(q, team?.id ?? null);
   return (
     <QualifierShell
       wide
-      title={state === "open" ? "BREAK THE PERIMETER" : "PERIMETER RESEALED"}
+      title={
+        team && state === "open"
+          ? "BREAK THE PERIMETER"
+          : team && state === "closed"
+            ? "PERIMETER RESEALED"
+            : "ADMIN BOARD PREVIEW"
+      }
       subtitle={subtitle}
     >
       {state === "closed" && (
@@ -227,7 +246,11 @@ export default async function QualifierHub({
           )}
         </Panel>
       )}
-      <HubClient locks={locks} initial={board} open={state === "open"} />
+      <HubClient
+        locks={locks}
+        initial={board}
+        open={state === "open" && !!team}
+      />
       <details className="group border-2 border-white/10 bg-[#0a0a0a] p-5 sm:p-6">
         <summary className="retro flex cursor-pointer list-none items-center justify-between gap-3 text-[9px] tracking-widest text-muted-foreground hover:text-white">
           RULES · {list.length}
