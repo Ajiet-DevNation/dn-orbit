@@ -37,7 +37,7 @@ export function qualifierInviteMail(i: {
   const lines = [
     `VAULT has raised the Perimeter. To earn one of the ${i.seats} launch slots at ${i.eventTitle}, your team "${i.teamName}" must break 5 locks in our online qualifier.`,
     `Play any time from ${i.windowLabel}, from home, on your own laptop. Any teammate can capture a lock for the whole team. Teams that start early have more time.`,
-    "Each year group gets an equal share of the slots. AI tools are allowed, but the locks are built so that only your team can open them.",
+    "AI tools are allowed, but the locks are built so that only your team can open them.",
     `Heads-up: the event itself is on ${i.eventLabel}.`,
     "Open the link on the device you registered with. On another device, the page lets you email yourself a play link.",
   ];
