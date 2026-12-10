@@ -76,6 +76,51 @@ export function normalizeStudentId(id: string): string {
   return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3]}` : v;
 }
 
+/** The stored value for the locked-prefix roll input: whatever the student
+ *  types in the editable suffix box, with the branch's code pinned in front.
+ *  A typed or pasted foreign code (`CS-01-G` into an ICB form) is discarded,
+ *  partial typing is kept unpadded (`1` → `IC-1`, `01-` → `IC-01-`), and a
+ *  pasted issued USN passes through so the field can flip to free USN mode.
+ *  With no branch code known this is just `normalizeStudentId`. */
+export function withDepartmentPrefix(
+  raw: string,
+  branch: string | null | undefined,
+): string {
+  const code = departmentCodeFor(branch);
+  if (!code) return normalizeStudentId(raw);
+  const v = raw.replace(/\s+/g, "").toUpperCase();
+  if (!v) return "";
+  if (isAjietUsn(v)) return v;
+  const suffix = v.replace(/^[A-Z]{2}-?(?=\d)/, "");
+  const m = /^(\d{1,2})-?([A-Z])$/.exec(suffix);
+  return m ? `${code}-${m[1].padStart(2, "0")}-${m[2]}` : `${code}-${suffix}`;
+}
+
+/** The editable part of a stored roll number: everything after the
+ *  department code. A legacy wrong prefix (`CS-01-G` for branch ICB) still
+ *  yields `01-G`; a suffix typed before any branch was picked passes
+ *  through unchanged. */
+export function rollNumberSuffix(
+  id: string,
+  branch: string | null = null,
+): string {
+  const v = normalizeStudentId(id);
+  const code = departmentCodeFor(branch);
+  if ((code && v.startsWith(`${code}-`)) || isRollNumber(v)) return v.slice(3);
+  return v;
+}
+
+/** Whether the ID field renders locked (fixed department prefix + editable
+ *  suffix): year 1 with a known branch, unless the value already is an
+ *  issued USN, which keeps the free field. */
+export function usesLockedRollPrefix(
+  id: string,
+  year: number | null | undefined,
+  branch: string | null | undefined,
+): boolean {
+  return year === 1 && !!departmentCodeFor(branch) && !isAjietUsn(id);
+}
+
 export function isRollNumber(id: string | null | undefined): boolean {
   if (!id) return false;
   return ROLL_NUMBER_REGEX.test(normalizeStudentId(id));
@@ -103,7 +148,7 @@ export function studentIdHint(
   const code = departmentCodeFor(branch);
   return code
     ? `Enter your roll number, like ${code}-14-A (department, roll, section)`
-    : "Enter your roll number, like CS-14-A (department initials, roll, section)";
+    : "Enter your roll number and section, like 14-A, after selecting your department";
 }
 
 /** What the ID field keeps when the year or branch changes: a roll number's
@@ -114,10 +159,18 @@ export function reconcileStudentId(
   year: number | null,
   branch: string | null,
 ): string {
-  if (!id || !isStudentId(id, year)) return "";
-  // isStudentId accepts loose input, so never slice the raw string: normalise
-  // first, then rewrite only the prefix.
+  if (!id) return "";
   const v = normalizeStudentId(id);
-  const code = year === 1 && isRollNumber(v) ? departmentCodeFor(branch) : null;
-  return code ? `${code}${v.slice(2)}` : v;
+  // An issued USN fits every year and never takes a department prefix.
+  if (isAjietUsn(v)) return v;
+  // A roll number only fits year 1.
+  if (year !== 1) return "";
+  const code = departmentCodeFor(branch);
+  if (!code) return isStudentId(id, 1) ? v : "";
+  // Year 1 with a branch: keep the roll/section — complete or still being
+  // typed — under the new branch's code; drop anything that fits neither.
+  const suffix = v.replace(/^[A-Z]{2}-?(?=\d)/, "");
+  return /^\d{1,2}-?[A-Z]?$/.test(suffix) && suffix
+    ? withDepartmentPrefix(id, branch)
+    : "";
 }

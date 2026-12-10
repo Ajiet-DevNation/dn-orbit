@@ -10,8 +10,11 @@ import {
   normalizeStudentId,
   normalizeUsn,
   reconcileStudentId,
+  rollNumberSuffix,
   studentIdHint,
   studentIdLabel,
+  usesLockedRollPrefix,
+  withDepartmentPrefix,
 } from "./usn";
 
 describe("isAjietUsn", () => {
@@ -116,7 +119,8 @@ describe("roll numbers", () => {
     expect(studentIdLabel(1)).toBe("ROLL NUMBER");
     expect(studentIdLabel(2)).toBe("USN");
     expect(studentIdHint(1, "ISE")).toContain("IS-14-A");
-    expect(studentIdHint(1)).toContain("CS-14-A"); // no branch known
+    expect(studentIdHint(1)).toContain("14-A"); // no branch known: no CS default
+    expect(studentIdHint(1)).not.toContain("CS-14-A");
     expect(studentIdHint(2)).toBe(AJIET_USN_MESSAGE);
   });
 
@@ -133,5 +137,43 @@ describe("roll numbers", () => {
     expect(reconcileStudentId("cs5a", 1, "ISE")).toBe("IS-05-A");
     expect(reconcileStudentId("CS-5-A", 1, "ISE")).toBe("IS-05-A");
     expect(reconcileStudentId(" 4jk 24 cs069 ", 1, "CSE")).toBe("4JK24CS069");
+  });
+
+  test("withDepartmentPrefix locks the branch code onto the typed suffix", () => {
+    expect(withDepartmentPrefix("01-G", "ICB")).toBe("IC-01-G");
+    expect(withDepartmentPrefix("1g", "ICB")).toBe("IC-01-G"); // pads on completion
+    expect(withDepartmentPrefix("1", "ICB")).toBe("IC-1"); // partial, unpadded
+    expect(withDepartmentPrefix("01-", "ICB")).toBe("IC-01-");
+    expect(withDepartmentPrefix("", "ICB")).toBe(""); // prefix is visual only
+  });
+
+  test("withDepartmentPrefix discards a typed or pasted foreign code", () => {
+    expect(withDepartmentPrefix("CS-01-G", "ICB")).toBe("IC-01-G");
+    expect(withDepartmentPrefix("cs01g", "ICB")).toBe("IC-01-G");
+  });
+
+  test("withDepartmentPrefix lets an issued USN through untouched", () => {
+    expect(withDepartmentPrefix("4jk24cs014", "ICB")).toBe("4JK24CS014");
+    expect(withDepartmentPrefix("01-G", null)).toBe("01-G"); // no branch: old behaviour
+  });
+
+  test("rollNumberSuffix returns the editable part of a stored value", () => {
+    expect(rollNumberSuffix("IC-01-G", "ICB")).toBe("01-G");
+    expect(rollNumberSuffix("CS-01-G", "ICB")).toBe("01-G"); // legacy wrong prefix
+    expect(rollNumberSuffix("IC-1", "ICB")).toBe("1");
+    expect(rollNumberSuffix("14A", "ICB")).toBe("14A"); // typed before branch picked
+  });
+
+  test("locked mode is year 1 + known branch + not an issued USN", () => {
+    expect(usesLockedRollPrefix("", 1, "ICB")).toBe(true);
+    expect(usesLockedRollPrefix("IC-01-G", 1, "ICB")).toBe(true);
+    expect(usesLockedRollPrefix("4JK24CS014", 1, "ICB")).toBe(false);
+    expect(usesLockedRollPrefix("IC-01-G", 2, "ICB")).toBe(false);
+    expect(usesLockedRollPrefix("", 1, null)).toBe(false);
+  });
+
+  test("reconcile keeps a partial suffix across a branch change", () => {
+    expect(reconcileStudentId("IC-1", 1, "ECE")).toBe("EC-1");
+    expect(reconcileStudentId("14A", 1, "ICB")).toBe("IC-14-A");
   });
 });
