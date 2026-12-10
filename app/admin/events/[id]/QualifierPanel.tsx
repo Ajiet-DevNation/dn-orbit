@@ -89,12 +89,21 @@ type Confirm = ReturnType<typeof useConfirm>["confirm"];
 /** Qualifier controls and results on the roster: the real and test windows,
  *  the emails (each with a test send to test teams), the leaderboard with
  *  the proposed shortlist, and each team's answers. Admins only. */
+type SendKind = "invite" | "results" | "not-selected";
+const SEND_NAME: Record<SendKind, string> = {
+  invite: "Test invite",
+  results: "Test results",
+  "not-selected": "Test not-picked email",
+};
+
 export function QualifierPanel({
   eventId,
   rows,
   seats,
   window: w,
   invites,
+  notPicked,
+  announced,
   state,
 }: {
   eventId: string;
@@ -103,6 +112,10 @@ export function QualifierPanel({
   window: Windows;
   /** Real team members, and how many have their invite. */
   invites: { total: number; sent: number };
+  /** Members of teams the results left out, and how many have that email. */
+  notPicked: { total: number; sent: number };
+  /** The real results are out (lib/qualifier-results.ts resultsOut). */
+  announced: boolean;
   state: "before" | "open" | "closed";
 }) {
   const router = useRouter();
@@ -131,6 +144,7 @@ export function QualifierPanel({
   const waiting = real.filter((r) => r.proposal === "waitlisted").length;
   const testMembers = tests.reduce((s, r) => s + r.size, 0);
   const left = invites.total - invites.sent;
+  const notPickedLeft = notPicked.total - notPicked.sent;
   const realLabel = `${istLabel(w.startsAt)} → ${istLabel(w.endsAt)} IST`;
   const until = (iso: string) =>
     now == null ? "" : spanLabel(Date.parse(iso) - now).toUpperCase();
@@ -160,7 +174,7 @@ export function QualifierPanel({
     else toast.success(note);
   };
 
-  const testSend = (kind: "invite" | "results") =>
+  const testSend = (kind: SendKind) =>
     run("SENDING TEST", async () => {
       if (testMembers === 0)
         throw new Error("No test team yet. Press MAKE TEST on a team first.");
@@ -169,7 +183,31 @@ export function QualifierPanel({
         kind,
         mode: "test",
       });
-      reportSend(`Test ${kind === "invite" ? "invite" : "results"}`, r);
+      reportSend(SEND_NAME[kind], r);
+    });
+
+  /** A real send in batches: the server mails a few per call, so call again
+   *  until none remain or a batch gets nobody through. */
+  const realBatches = (
+    kind: "invite" | "not-selected",
+    label: string,
+    what: string,
+  ) =>
+    run(label, async () => {
+      let sent = 0;
+      let failed = 0;
+      for (;;) {
+        const r: SendResult = await post("/api/admin/qualifier/send", {
+          eventId,
+          kind,
+          mode: "real",
+        });
+        sent += r.sent;
+        failed = r.failed;
+        setBusy(`${label} · ${sent} SENT · ${r.remaining} LEFT`);
+        if (r.remaining === 0 || r.sent === 0) break;
+      }
+      reportSend(what, { sent, failed, remaining: 0 });
     });
 
   const realInvites = async () => {
@@ -180,23 +218,22 @@ export function QualifierPanel({
       typeToConfirm: "SEND",
     });
     if (!ok) return;
-    await run("SENDING INVITES", async () => {
-      let sent = 0;
-      let failed = 0;
-      for (;;) {
-        const r: SendResult = await post("/api/admin/qualifier/send", {
-          eventId,
-          kind: "invite",
-          mode: "real",
-        });
-        sent += r.sent;
-        failed = r.failed;
-        setBusy(`SENDING INVITES · ${sent} SENT · ${r.remaining} LEFT`);
-        // Stop when done, or when a batch got nobody through.
-        if (r.remaining === 0 || r.sent === 0) break;
-      }
-      reportSend("Invites", { sent, failed, remaining: 0 });
+    await realBatches("invite", "SENDING INVITES", "Invites");
+  };
+
+  const realNotPicked = async () => {
+    const ok = await confirm({
+      title: "SEND NOT-PICKED EMAILS?",
+      message: `${notPickedLeft} people in teams that are neither shortlisted nor waitlisted get a thank-you with their team's final rank and a link to the shortlist page. Test teams are skipped, and nobody gets it twice.`,
+      confirmLabel: "SEND",
+      typeToConfirm: "SEND",
     });
+    if (!ok) return;
+    await realBatches(
+      "not-selected",
+      "SENDING NOT-PICKED",
+      "Not-picked emails",
+    );
   };
 
   const realResults = async () => {
@@ -346,6 +383,35 @@ export function QualifierPanel({
               : changes.length === 0
                 ? "RESULTS SENT"
                 : `SEND REAL (${plural(changes.length, "TEAM")})`}
+          </button>
+        </EmailRow>
+        <EmailRow
+          title="NOT PICKED"
+          note={
+            announced
+              ? `${notPicked.sent} of ${notPicked.total} members of teams with no decision emailed: a thank-you with their team's rank and a link to /ctf/shortlisted.`
+              : "Unlocks once the real results are sent. Then every member of a team with no decision gets a thank-you with the team's rank. The test send works now."
+          }
+        >
+          <button
+            type="button"
+            onClick={() => testSend("not-selected")}
+            disabled={!!busy}
+            className={testBtn}
+          >
+            SEND TEST
+          </button>
+          <button
+            type="button"
+            onClick={realNotPicked}
+            disabled={!!busy || !announced || notPickedLeft === 0}
+            className={realBtn}
+          >
+            {!announced
+              ? "SEND REAL · LOCKED"
+              : notPickedLeft === 0
+                ? "ALL SENT"
+                : `SEND REAL (${notPickedLeft})`}
           </button>
         </EmailRow>
       </section>
