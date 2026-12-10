@@ -13,6 +13,7 @@ import {
   parseRegCookie,
   regCookieName,
 } from "./registration-cookie";
+import { canAccessAdmin } from "./roles";
 import { parseTeamConfig, type TeamConfig } from "./teams";
 
 export interface QualifierInfo {
@@ -143,6 +144,15 @@ export async function currentPlayer(eventId: string): Promise<Player | null> {
         jar.get(passCookieName(eventId))?.value,
       ),
   };
+}
+
+/** Signed-in admin (`canAccessAdmin` role, re-synced live by `auth()`): may
+ *  spectate the board without a team or team password. Returns the user id
+ *  (for rate limiting) or null. Players keep the password gate. */
+export async function boardAdminId(): Promise<string | null> {
+  const session = await auth();
+  const id = session?.user?.id;
+  return id && canAccessAdmin(session?.user?.role) ? id : null;
 }
 
 export type PlayContext = {
