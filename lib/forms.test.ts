@@ -381,6 +381,7 @@ describe("first-year student IDs", () => {
         audience: "college",
         schema: [],
         year,
+        branch: "CSE",
         input: { name: "A", email: "a@b.com", usn },
       });
 
@@ -394,6 +395,7 @@ describe("first-year student IDs", () => {
       audience: "college",
       schema: [],
       year: 1,
+      branch: "CSE",
       usnPattern: "^4JK\\d{2}[A-Z]{2}\\d{3}$",
       input: { name: "A", email: "a@b.com", usn: "CS-14-A" },
     });
@@ -406,9 +408,43 @@ describe("first-year student IDs", () => {
       audience: "members",
       isMember: true,
       year: 1,
+      branch: "ISE",
       schema: [],
       input: { name: "A", email: "a@b.com", usn: "IS-45-A" },
     });
     expect(r.ok).toBe(true);
+  });
+
+  test("year 1 roll number must start with the department's code", () => {
+    const r = validateSubmission({
+      audience: "college",
+      schema: [],
+      year: 1,
+      branch: "CSE",
+      input: { name: "A", email: "a@b.com", usn: "IC-14-A" },
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.usn).toContain("start with CS-");
+  });
+
+  test("non-member year 1 needs a department; members are exempt", () => {
+    const anon = validateSubmission({
+      audience: "college",
+      schema: [],
+      year: 1,
+      input: { name: "A", email: "a@b.com", usn: "IC-14-A" },
+    });
+    expect(anon.ok).toBe(false);
+    expect(anon.errors.branch).toBeTruthy();
+
+    const member = validateSubmission({
+      audience: "members",
+      isMember: true,
+      schema: [],
+      year: 1,
+      branch: "ICB",
+      input: { name: "A", email: "a@b.com", usn: "IC-14-A" },
+    });
+    expect(member.ok).toBe(true);
   });
 });

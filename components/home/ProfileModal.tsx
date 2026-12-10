@@ -21,14 +21,20 @@ import {
 } from "@/components/ui/8bit-select";
 import { toast } from "@/components/ui/8bit-toast";
 import { PixelModal } from "@/components/ui/PixelModal";
+import { RollNumberInput } from "@/components/ui/roll-number-input";
 import { BRANCHES, isValidYear, yearsFor } from "@/lib/recruitment";
 import { isRole, ROLE_LABELS } from "@/lib/roles";
 import {
   departmentCodeFor,
+  isAjietUsn,
+  isRollNumber,
   normalizeStudentId,
   reconcileStudentId,
+  rollNumberSuffix,
   studentIdHint,
   studentIdLabel,
+  usesLockedRollPrefix,
+  withDepartmentPrefix,
 } from "@/lib/usn";
 import { githubAvatarAt } from "@/lib/utils";
 import { LeetCodeConnect } from "./LeetCodeConnect";
@@ -77,7 +83,13 @@ export function ProfileModal({
   const isFaculty = role === "faculty";
 
   const [name, setName] = useState(profile.name);
-  const [usn, setUsn] = useState(profile.usn);
+  // A stored roll number with a foreign prefix (typed before prefixes were
+  // locked) is healed to the account branch's code on open.
+  const [usn, setUsn] = useState(() =>
+    isRollNumber(profile.usn)
+      ? reconcileStudentId(profile.usn, profile.year, profile.branch)
+      : profile.usn,
+  );
   const [branch, setBranch] = useState(profile.branch);
   const [year, setYear] = useState(profile.year ? String(profile.year) : "");
   const [lcUsername, setLcUsername] = useState(profile.lcUsername);
@@ -291,18 +303,27 @@ export function ProfileModal({
             {!isFaculty && (
               <div className="grid gap-2">
                 <Label htmlFor="pm-usn">{studentIdLabel(yearNum)}</Label>
-                <Input
-                  id="pm-usn"
-                  value={usn}
-                  placeholder={
-                    yearNum === 1
-                      ? `${departmentCodeFor(branch) ?? "CS"}-14-A`
-                      : "4JK24CS014"
-                  }
-                  onChange={(e) => setUsn(normalizeStudentId(e.target.value))}
-                />
+                {usesLockedRollPrefix(usn, yearNum, branch) ? (
+                  <RollNumberInput
+                    id="pm-usn"
+                    code={departmentCodeFor(branch) ?? ""}
+                    value={rollNumberSuffix(usn, branch)}
+                    placeholder="01-G"
+                    autoCapitalize="characters"
+                    onChange={(s) => setUsn(withDepartmentPrefix(s, branch))}
+                  />
+                ) : (
+                  <Input
+                    id="pm-usn"
+                    value={usn}
+                    placeholder={
+                      yearNum === 1 && !isAjietUsn(usn) ? "14-A" : "4JK24CS014"
+                    }
+                    onChange={(e) => setUsn(normalizeStudentId(e.target.value))}
+                  />
+                )}
                 <p className="text-[10px] leading-relaxed text-muted-foreground">
-                  {yearNum === 1
+                  {yearNum === 1 && !isAjietUsn(usn)
                     ? studentIdHint(1, branch)
                     : "4JK, admission year, course, 3 digits"}
                 </p>
