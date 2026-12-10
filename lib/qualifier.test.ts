@@ -3,9 +3,12 @@ import {
   answerFor,
   answerMatches,
   asOf,
+  BOARD_YEAR_GROUPS,
   boardingFor,
+  displayYearGroup,
   dockingCodeFor,
   flagFor,
+  groupRanks,
   morseFor,
   orreryFor,
   passProof,
@@ -654,6 +657,54 @@ describe("year groups", () => {
     expect(yearGroup(["4th", "3rd", "2nd", "2nd"])).toBe("2nd");
     expect(yearGroup([null, ""])).toBeNull();
     expect(yearGroup([])).toBeNull();
+  });
+});
+
+describe("display year groups", () => {
+  it("keeps 4th separate, unlike the seat grouping", () => {
+    expect(displayYearGroup(["4th", "4th", "2nd"])).toBe("4th");
+    expect(yearGroup(["4th", "4th", "2nd"])).toBe("3rd"); // seats: unchanged
+  });
+
+  it("takes the majority, the younger year on a tie", () => {
+    expect(displayYearGroup(["3rd", "3rd", "1st"])).toBe("3rd");
+    expect(displayYearGroup(["4th", "3rd"])).toBe("3rd");
+    expect(displayYearGroup(["2nd", "1st"])).toBe("1st");
+    expect(displayYearGroup([null, "", "5th"])).toBeNull();
+    expect(displayYearGroup([])).toBeNull();
+    expect(BOARD_YEAR_GROUPS).toEqual(["1st", "2nd", "3rd", "4th"]);
+  });
+
+  it("ranks each year separately; ties share within a year only", () => {
+    // Local factory (the existing describes keep their own): one solve worth
+    // `score`, reached earlier the higher the score; years filled or empty.
+    const a = (id: string, score: number, year: string | null): TeamResult => ({
+      id,
+      name: id,
+      size: 4,
+      years: year ? Array(4).fill(year) : [],
+      solves: [
+        {
+          lock: 1,
+          points: score,
+          solvedAt: new Date(Date.UTC(2026, 11, 9, 0, 1000 - score)),
+        },
+      ],
+      hints: [],
+    });
+    const teams = [
+      a("first-a", 100, "1st"),
+      a("first-b", 100, "1st"), // full tie with first-a inside 1st
+      a("third-a", 100, "3rd"), // same score, different year: own #1
+      a("fourth-a", 50, "4th"),
+      a("none-a", 999, null), // years: [] -> null group
+    ];
+    const ranks = groupRanks(teams);
+    expect(ranks.get("first-a")).toEqual({ group: "1st", groupRank: 1 });
+    expect(ranks.get("first-b")).toEqual({ group: "1st", groupRank: 1 });
+    expect(ranks.get("third-a")).toEqual({ group: "3rd", groupRank: 1 });
+    expect(ranks.get("fourth-a")).toEqual({ group: "4th", groupRank: 1 });
+    expect(ranks.get("none-a")).toEqual({ group: null, groupRank: null });
   });
 });
 
