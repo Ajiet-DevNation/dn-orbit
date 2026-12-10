@@ -68,7 +68,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     needsMemberCheck && session
       ? await db.user.findUnique({
           where: { id: session.user.id },
-          select: { status: true, year: true },
+          select: { status: true, year: true, branch: true },
         })
       : null;
   const approvedMember = member?.status === "approved";
@@ -137,6 +137,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     schema,
     // A signed-in member's year comes from their account, never the form.
     year: isMember ? (member?.year ?? undefined) : body.year,
+    // Same for the branch that locks a year-1 roll number's prefix.
+    branch: isMember ? (member?.branch ?? undefined) : body.branch,
     input,
   });
   if (!result.ok) {
