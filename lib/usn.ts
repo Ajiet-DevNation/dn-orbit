@@ -34,6 +34,14 @@ export function isAjietUsn(
   return yy >= FIRST_YEAR && yy <= now.getUTCFullYear() % 100;
 }
 
+// A value typed so far that can still become an AJIET USN: it starts `4JK…`
+// (case/spaces ignored). The bare `4` is excluded — that is still a roll
+// digit in the locked box; from `4J` on, a roll suffix cannot follow.
+export function isAjietUsnPrefix(id: string | null | undefined): boolean {
+  if (!id) return false;
+  return /^4J/.test(normalizeUsn(id));
+}
+
 // ── First-year roll numbers ──────────────────────────────────────────────────
 //
 // A first year has no USN yet, so the forms ask for their college roll number
@@ -90,7 +98,12 @@ export function withDepartmentPrefix(
   if (!code) return normalizeStudentId(raw);
   const v = raw.replace(/\s+/g, "").toUpperCase();
   if (!v) return "";
-  if (isAjietUsn(v)) return v;
+  // A complete or still-being-typed USN passes through before the roll
+  // padding below can read `4J` as roll 04, section J — so typing (not just
+  // pasting) an issued USN into the locked box flips it to the free field.
+  // (Roll 04-J typed without its leading zero is read as a USN start; typing
+  // `04J` works.)
+  if (isAjietUsn(v) || isAjietUsnPrefix(v)) return v;
   const suffix = v.replace(/^[A-Z]{2}-?(?=\d)/, "");
   const m = /^(\d{1,2})-?([A-Z])$/.exec(suffix);
   return m ? `${code}-${m[1].padStart(2, "0")}-${m[2]}` : `${code}-${suffix}`;
@@ -118,7 +131,12 @@ export function usesLockedRollPrefix(
   year: number | null | undefined,
   branch: string | null | undefined,
 ): boolean {
-  return year === 1 && !!departmentCodeFor(branch) && !isAjietUsn(id);
+  return (
+    year === 1 &&
+    !!departmentCodeFor(branch) &&
+    !isAjietUsn(id) &&
+    !isAjietUsnPrefix(id)
+  );
 }
 
 export function isRollNumber(id: string | null | undefined): boolean {
@@ -163,6 +181,9 @@ export function reconcileStudentId(
   const v = normalizeStudentId(id);
   // An issued USN fits every year and never takes a department prefix.
   if (isAjietUsn(v)) return v;
+  // A half-typed USN survives a branch/year change too — clearing it would
+  // silently eat the field mid-entry.
+  if (isAjietUsnPrefix(v)) return v;
   // A roll number only fits year 1.
   if (year !== 1) return "";
   const code = departmentCodeFor(branch);

@@ -176,4 +176,31 @@ describe("roll numbers", () => {
     expect(reconcileStudentId("IC-1", 1, "ECE")).toBe("EC-1");
     expect(reconcileStudentId("14A", 1, "ICB")).toBe("IC-14-A");
   });
+
+  test("typing an issued USN into the locked box passes through", () => {
+    expect(withDepartmentPrefix("4J", "ICB")).toBe("4J");
+    expect(withDepartmentPrefix("4JK24CS014", "ICB")).toBe("4JK24CS014");
+    // boundary: a bare "4" is still a roll digit; "04J" (leading zero) is a roll
+    expect(withDepartmentPrefix("4", "ICB")).toBe("IC-4");
+    expect(withDepartmentPrefix("04J", "ICB")).toBe("IC-04-J");
+  });
+
+  test("locked mode stops at a USN prefix, and reconcile keeps it", () => {
+    expect(usesLockedRollPrefix("4J", 1, "ICB")).toBe(false);
+    expect(usesLockedRollPrefix("4JK24CS01", 1, "ICB")).toBe(false);
+    expect(reconcileStudentId("4JK2", 1, "ICB")).toBe("4JK2");
+    expect(reconcileStudentId("4JK2", 2, "ICB")).toBe("4JK2");
+  });
+
+  test("keystroke loop: typing a USN or a roll into the suffix box", () => {
+    const type = (text: string, branch: string) => {
+      let v = "";
+      for (const ch of text)
+        v = withDepartmentPrefix(rollNumberSuffix(v, branch) + ch, branch);
+      return v;
+    };
+    expect(type("4JK24CS014", "ICB")).toBe("4JK24CS014");
+    expect(type("14A", "ICB")).toBe("IC-14-A");
+    expect(type("01G", "CSE")).toBe("CS-01-G");
+  });
 });
