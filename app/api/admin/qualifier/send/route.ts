@@ -1,11 +1,14 @@
-// The qualifier's emails from the admin panel. Real invites go in batches:
-// the panel calls again until none remain. Test sends reach test teams only.
+// The qualifier's emails from the admin panel. Real invites and "not picked"
+// emails go in batches: the panel calls again until none remain. Test sends
+// reach test teams only.
 
 import { NextResponse } from "next/server";
 import { adminQualifier } from "@/lib/qualifier-admin";
 import {
   sendRealInvites,
+  sendRealNotSelected,
   sendTestInvites,
+  sendTestNotSelected,
   sendTestResults,
 } from "@/lib/qualifier-send";
 import { tooManyRequests } from "@/lib/rate-limit";
@@ -35,8 +38,24 @@ export async function POST(req: Request) {
     );
     if (!limit.ok) return tooManyRequests(limit);
     return NextResponse.json(
-      kind === "invite" ? await sendTestInvites(q) : await sendTestResults(q),
+      kind === "invite"
+        ? await sendTestInvites(q)
+        : kind === "results"
+          ? await sendTestResults(q)
+          : await sendTestNotSelected(q),
     );
+  }
+  if (kind === "not-selected") {
+    const result = await sendRealNotSelected(q, admin);
+    return result
+      ? NextResponse.json(result)
+      : NextResponse.json(
+          {
+            error:
+              "The results aren't out yet: send the real results first, after the qualifier closes.",
+          },
+          { status: 409 },
+        );
   }
   if (q.endsAt <= new Date())
     return NextResponse.json(
