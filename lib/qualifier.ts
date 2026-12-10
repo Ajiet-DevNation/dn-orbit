@@ -341,21 +341,16 @@ export function rankTeams<T extends TeamResult>(
   return scored;
 }
 
-// ── Year groups (shown to admins) and the proposed shortlist ─────────────────
+// ── Year groups (admin roster, board tabs) and the proposed shortlist ───────
 
-export const YEAR_GROUPS = ["1st", "2nd", "3rd"] as const;
-export type YearGroup = (typeof YEAR_GROUPS)[number];
-
-/** Count answers per group after `normalize`; the groups are walked in
- *  order, so a tie keeps the first (younger) year. */
+/** Count answers per group; the groups are walked in order, so a tie keeps
+ *  the first (younger) year. */
 function majorityGroup<G extends string>(
   years: unknown[],
   groups: readonly G[],
-  normalize: (y: unknown) => unknown = (y) => y,
 ): G | null {
   const counts = new Map<G, number>();
-  for (const y of years) {
-    const g = normalize(y);
+  for (const g of years) {
     if ((groups as readonly unknown[]).includes(g))
       counts.set(g as G, (counts.get(g as G) ?? 0) + 1);
   }
@@ -365,18 +360,12 @@ function majorityGroup<G extends string>(
   return best;
 }
 
-/** The year most members are in (4th counts as 3rd); a tie goes to the
- *  younger year. Null when nobody answered. Seat grouping. */
-export function yearGroup(years: unknown[]): YearGroup | null {
-  return majorityGroup(years, YEAR_GROUPS, (y) => (y === "4th" ? "3rd" : y));
-}
-
-/** Board display years: 1st–4th each on their own board. */
+/** Display years: 1st–4th, each its own group. Seats ignore them. */
 export const BOARD_YEAR_GROUPS = ["1st", "2nd", "3rd", "4th"] as const;
 export type BoardYearGroup = (typeof BOARD_YEAR_GROUPS)[number];
 
-/** The year most members are in, 4th kept separate (unlike `yearGroup`);
- *  a tie goes to the younger year. Null when nobody answered. */
+/** The year most members are in; a tie goes to the younger year. Null when
+ *  nobody answered. */
 export function displayYearGroup(years: unknown[]): BoardYearGroup | null {
   return majorityGroup(years, BOARD_YEAR_GROUPS);
 }

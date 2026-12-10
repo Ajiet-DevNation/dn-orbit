@@ -3,7 +3,7 @@ import { PixelPageHeader } from "@/components/admin/PixelPageHeader";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseFormSchema } from "@/lib/forms";
-import { proposeShortlist, rankTeams, yearGroup } from "@/lib/qualifier";
+import { displayYearGroup, proposeShortlist, rankTeams } from "@/lib/qualifier";
 import { windowState } from "@/lib/qualifier-locks";
 import { loadResults } from "@/lib/qualifier-results";
 import { hasInvite, invitedLog } from "@/lib/qualifier-send";
@@ -170,7 +170,7 @@ export default async function AdminEventRosterPage({
       teamId: t.id,
       name: t.name,
       isTest: t.isTest,
-      group: yearGroup(t.years),
+      group: displayYearGroup(t.years),
       rank: t.rank,
       score: t.score,
       solved: t.solves.map((x) => x.lock),

@@ -25,7 +25,7 @@ export interface QualifierRow {
   name: string;
   /** A club test team: ranked apart, never picked or emailed for real. */
   isTest: boolean;
-  /** "1st", "2nd", "3rd" (4th counts as 3rd), or null with no year answers. */
+  /** Majority year, "1st" to "4th", or null with no year answers. */
   group: string | null;
   rank: number;
   score: number;
@@ -388,8 +388,7 @@ export function QualifierPanel({
                       <span className="ml-2 text-zinc-500">({r.size})</span>
                     </td>
                     <td className="py-2 pr-3 text-zinc-400">
-                      {/* yearGroup counts 4th-years with 3rd. */}
-                      {r.group === "3rd" ? "3rd/4th" : (r.group ?? "—")}
+                      {r.group ?? "—"}
                     </td>
                     <td className="py-2 pr-3">{r.score}</td>
                     <td className="py-2 pr-3">

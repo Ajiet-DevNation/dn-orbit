@@ -23,7 +23,6 @@ import {
   teamPassword,
   terminalFor,
   verifyRun,
-  yearGroup,
 } from "./qualifier";
 import {
   BARCODE_H,
@@ -649,27 +648,17 @@ describe("test team window", () => {
   });
 });
 
-describe("year groups", () => {
-  it("takes the majority, the younger year on a tie, 4th with 3rd", () => {
-    expect(yearGroup(["3rd", "3rd", "1st"])).toBe("3rd");
-    expect(yearGroup(["3rd", "3rd", "1st", "1st", "2nd"])).toBe("1st");
-    expect(yearGroup(["4th", "4th", "2nd"])).toBe("3rd");
-    expect(yearGroup(["4th", "3rd", "2nd", "2nd"])).toBe("2nd");
-    expect(yearGroup([null, ""])).toBeNull();
-    expect(yearGroup([])).toBeNull();
-  });
-});
-
 describe("display year groups", () => {
-  it("keeps 4th separate, unlike the seat grouping", () => {
+  it("keeps 4th separate from 3rd", () => {
     expect(displayYearGroup(["4th", "4th", "2nd"])).toBe("4th");
-    expect(yearGroup(["4th", "4th", "2nd"])).toBe("3rd"); // seats: unchanged
+    expect(displayYearGroup(["4th", "3rd", "2nd", "2nd"])).toBe("2nd");
   });
 
   it("takes the majority, the younger year on a tie", () => {
     expect(displayYearGroup(["3rd", "3rd", "1st"])).toBe("3rd");
     expect(displayYearGroup(["4th", "3rd"])).toBe("3rd");
     expect(displayYearGroup(["2nd", "1st"])).toBe("1st");
+    expect(displayYearGroup(["3rd", "3rd", "1st", "1st", "2nd"])).toBe("1st");
     expect(displayYearGroup([null, "", "5th"])).toBeNull();
     expect(displayYearGroup([])).toBeNull();
     expect(BOARD_YEAR_GROUPS).toEqual(["1st", "2nd", "3rd", "4th"]);
