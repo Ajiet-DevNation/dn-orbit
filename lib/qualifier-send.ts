@@ -1,5 +1,6 @@
 // The qualifier's emails sent from the admin panel: the invite (with the
-// team's password) and a sample of the result emails. Real sends skip test
+// team's password), a sample of the result emails, and the "not picked"
+// email to teams the results left out. Real sends skip test
 // teams; test sends reach only test teams and say [TEST] in the subject.
 // Shared with scripts/emailQualifierInvite.ts, so the button and the script
 // agree on who has been invited. The same single-member send also backs
@@ -13,12 +14,23 @@
 import { db } from "./db";
 import { formatEventDateLong, formatEventTime } from "./event-format";
 import { SITE_URL, sendMail } from "./mail";
-import { qualifierSecret, teamPassword } from "./qualifier";
+import {
+  notSelectedTeams,
+  proposeShortlist,
+  qualifierSecret,
+  rankTeams,
+  standingOf,
+  teamPassword,
+} from "./qualifier";
 import { windowState } from "./qualifier-locks";
-import { qualifierInviteMail } from "./qualifier-mail";
+import {
+  qualifierInviteMail,
+  qualifierNotSelectedMail,
+} from "./qualifier-mail";
+import { loadResults, resultsOut } from "./qualifier-results";
 import { rateLimitDb } from "./rate-limit-db";
 import { teamDecisionMail } from "./team-mail";
-import type { TeamDecision } from "./teams";
+import { parseTeamConfig, type TeamDecision } from "./teams";
 
 /** Audit action of a sent invite; its summary names the registration and
  *  the team it was invited to (the invite carries that team's password, so
@@ -317,5 +329,130 @@ export async function sendTestResults(q: InviteQualifier) {
   return sendToTestTeams(members, (m) => [
     mail(m, "shortlisted"),
     mail(m, "waitlisted"),
+  ]);
+}
+
+// ── "Not picked": teams the results left out ───────────────────────────────
+
+/** Audit action of a sent "not picked" email; like invites, its summary
+ *  names the registration and team, so nobody gets it twice. */
+export const NOT_SELECTED_ACTION = "qualifier.results.not-selected";
+export const notSelectedSummary = (registrationId: string, teamId: string) =>
+  `Not-picked email sent to registration ${registrationId} for team ${teamId}`;
+const NOT_SELECTED_RE =
+  /^Not-picked email sent to registration ([0-9a-f-]{36}) for team ([0-9a-f-]{36})$/;
+/** The `registrationId:teamId` a "not picked" audit row names, or null for
+ *  any other summary. */
+export function parseNotSelectedSummary(summary: string): string | null {
+  const m = NOT_SELECTED_RE.exec(summary);
+  return m ? `${m[1]}:${m[2]}` : null;
+}
+
+/** `registrationId:teamId` pairs already sent the "not picked" email. */
+export async function notSelectedLog(): Promise<Set<string>> {
+  const rows = await db.auditLog.findMany({
+    where: { action: NOT_SELECTED_ACTION },
+    select: { summary: true },
+  });
+  const sent = new Set<string>();
+  for (const r of rows) {
+    const key = parseNotSelectedSummary(r.summary);
+    if (key) sent.add(key);
+  }
+  return sent;
+}
+
+const notSelectedUrl = `${SITE_URL}/ctf/shortlisted`;
+
+function notSelectedFor(
+  q: InviteQualifier,
+  m: Member,
+  standing: { rank: number; score: number } | null,
+) {
+  return qualifierNotSelectedMail({
+    name: m.name,
+    teamName: m.team?.name ?? "",
+    eventTitle: q.event.title,
+    standing,
+    url: notSelectedUrl,
+  });
+}
+
+/** Real "not picked" emails: the next batch of members of teams the results
+ *  left out (lib/qualifier.ts notSelectedTeams), each marked once its email
+ *  goes. Null before the results are out, so nobody is told they missed out
+ *  while the shortlist can still change. Safe to run again: nobody is
+ *  emailed twice. */
+export async function sendRealNotSelected(
+  q: InviteQualifier,
+  actor: { id: string | null; name: string | null },
+  limit = INVITE_BATCH,
+): Promise<SendResult | null> {
+  const [event, loaded, members, done] = await Promise.all([
+    db.event.findUnique({
+      where: { id: q.eventId },
+      select: { teamConfig: true },
+    }),
+    loadResults(q.eventId),
+    teamMembers(q.eventId, false),
+    notSelectedLog(),
+  ]);
+  const config = parseTeamConfig(event?.teamConfig);
+  if (!config || !resultsOut(q, loaded)) return null;
+  const real = rankTeams(loaded.filter((t) => !t.isTest));
+  const out = new Map(
+    notSelectedTeams(real, proposeShortlist(real, q.seats, config.minSize)).map(
+      (t) => [t.id, standingOf(t)],
+    ),
+  );
+  const due = members.flatMap(({ team, ...m }) =>
+    team && out.has(team.id) && !done.has(`${m.id}:${team.id}`)
+      ? [{ ...m, team }]
+      : [],
+  );
+  let sent = 0;
+  let failed = 0;
+  for (const m of due.slice(0, limit)) {
+    const { team } = m;
+    const hold = await rateLimitDb(
+      `qual-not-selected-send:${m.id}:${team.id}`,
+      1,
+      SEND_HOLD_MS,
+    );
+    if (
+      !hold.ok ||
+      !(await sendMail({
+        to: m.email,
+        ...notSelectedFor(q, m, out.get(team.id) ?? null),
+      }))
+    ) {
+      failed++;
+      continue;
+    }
+    await db.auditLog.create({
+      data: {
+        action: NOT_SELECTED_ACTION,
+        summary: notSelectedSummary(m.id, team.id),
+        actorId: actor.id,
+        actorName: actor.name,
+      },
+    });
+    sent++;
+  }
+  return { sent, failed, remaining: due.length - sent };
+}
+
+/** The "not picked" email as each test-team member would get it, with their
+ *  team's place among the test teams. */
+export async function sendTestNotSelected(q: InviteQualifier) {
+  const [members, loaded] = await Promise.all([
+    teamMembers(q.eventId, true),
+    loadResults(q.eventId),
+  ]);
+  const standing = new Map(
+    rankTeams(loaded.filter((t) => t.isTest)).map((t) => [t.id, standingOf(t)]),
+  );
+  return sendToTestTeams(members, (m) => [
+    notSelectedFor(q, m, (m.team && standing.get(m.team.id)) ?? null),
   ]);
 }

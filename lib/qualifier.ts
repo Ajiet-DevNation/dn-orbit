@@ -425,5 +425,22 @@ export function proposeShortlist(
   return out;
 }
 
+/** Real teams the results left out: no decision and none proposed. A
+ *  proposed team still without its decision is a results send that hasn't
+ *  finished, not a team that missed out, so it is never one of these. */
+export function notSelectedTeams<T extends { id: string; decision: Proposal }>(
+  real: T[],
+  proposal: Map<string, Proposal>,
+): T[] {
+  return real.filter(
+    (t) => t.decision == null && (proposal.get(t.id) ?? null) == null,
+  );
+}
+
+/** A team's place on the final board, or null if it never captured a lock
+ *  or took a hint (the board shows those teams without a rank). */
+export const standingOf = (t: Ranked) =>
+  t.solves.length || t.hints.length ? { rank: t.rank, score: t.score } : null;
+
 /** Points a lock is worth; 0 for an unknown lock. */
 export const lockPoints = (n: number) => lockByNo(n)?.points ?? 0;

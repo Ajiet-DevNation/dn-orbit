@@ -96,3 +96,45 @@ ${mailButton(i.url, "PLAY ON THIS DEVICE")}`,
   });
   return { subject, text, html };
 }
+
+/** The email every member of a team the results left out gets: its final
+ *  place, a thank-you, and the link to the shortlist page. */
+export function qualifierNotSelectedMail(i: {
+  name: string;
+  teamName: string;
+  eventTitle: string;
+  /** The team's place on the final board; null if it never played. */
+  standing: { rank: number; score: number } | null;
+  /** The public shortlist page. */
+  url: string;
+}): Mail {
+  const subject = `${i.eventTitle} qualifier: your team's result`;
+  const lead = `Your team "${i.teamName}" wasn't picked for ${i.eventTitle} this time.`;
+  const place = i.standing
+    ? `It finished #${i.standing.rank} on the final board with ${i.standing.score} points.`
+    : "It didn't capture a lock in the qualifier.";
+  const lines = [
+    lead,
+    place,
+    "Thank you for taking on VAULT. Every lock was built to make you think, and we hope you enjoyed breaking them.",
+    "Watch for the next DevNation event: we'd love to see your team there.",
+  ];
+  const text = [
+    `Hi ${i.name},`,
+    ...lines,
+    `The shortlisted teams: ${i.url}`,
+    "— Team DevNation",
+  ].join("\n\n");
+  const html = mailShell({
+    title: subject,
+    preheader: lead,
+    rows: `<tr><td style="padding:32px 28px 8px">
+${mailLabel("QUALIFIER RESULT")}
+<h1 style="margin:0 0 16px;font-size:22px;line-height:1.35;color:${C.white};font-weight:bold">Hi ${escapeHtml(i.name)}, thanks for playing.</h1>
+${paragraphs(lines)}
+</td></tr>
+${mailButton(i.url, "SEE THE SHORTLIST")}`,
+    footerNote: `You got this because you're in a team for ${i.eventTitle}.`,
+  });
+  return { subject, text, html };
+}

@@ -10,6 +10,7 @@ import {
   flagFor,
   groupRanks,
   morseFor,
+  notSelectedTeams,
   orreryFor,
   passProof,
   passProofOk,
@@ -19,6 +20,7 @@ import {
   rankTeams,
   secretCheck,
   signRun,
+  standingOf,
   type TeamResult,
   teamPassword,
   terminalFor,
@@ -69,7 +71,9 @@ import {
   inviteFor,
   inviteHoldKey,
   inviteSummary,
+  notSelectedSummary,
   parseInviteSummary,
+  parseNotSelectedSummary,
   testSubject,
 } from "./qualifier-send";
 import {
@@ -797,6 +801,63 @@ describe("proposeShortlist", () => {
   });
 });
 
+describe("not selected", () => {
+  const t = (id: string, decision: "shortlisted" | "waitlisted" | null) => ({
+    id,
+    decision,
+  });
+
+  it("is only a team with no decision that wasn't proposed either", () => {
+    const proposal = new Map<string, "shortlisted" | "waitlisted" | null>([
+      ["picked", "shortlisted"],
+      ["waiting", "waitlisted"],
+      // Proposed but its results send hasn't reached it yet.
+      ["pending", "waitlisted"],
+      ["out", null],
+      // An admin's own pick from outside the proposal.
+      ["manual", null],
+    ]);
+    const teams = [
+      t("picked", "shortlisted"),
+      t("waiting", "waitlisted"),
+      t("pending", null),
+      t("out", null),
+      t("manual", "shortlisted"),
+      t("unknown", null),
+    ];
+    expect(notSelectedTeams(teams, proposal).map((x) => x.id)).toEqual([
+      "out",
+      "unknown",
+    ]);
+  });
+
+  it("gives a standing only to teams that played", () => {
+    const base = { name: "x", size: 4, years: [], lastAt: null, rank: 7 };
+    const at = new Date(Date.UTC(2026, 11, 9));
+    expect(
+      standingOf({ ...base, id: "a", score: 0, solves: [], hints: [] }),
+    ).toBeNull();
+    expect(
+      standingOf({
+        ...base,
+        id: "b",
+        score: 300,
+        solves: [{ lock: 1, points: 300, solvedAt: at }],
+        hints: [],
+      }),
+    ).toEqual({ rank: 7, score: 300 });
+    expect(
+      standingOf({
+        ...base,
+        id: "c",
+        score: -50,
+        solves: [],
+        hints: [{ lock: 1, cost: 50, takenAt: at }],
+      }),
+    ).toEqual({ rank: 7, score: -50 });
+  });
+});
+
 describe("qualifier sends", () => {
   const q = {
     eventId: "e",
@@ -871,6 +932,18 @@ describe("qualifier sends", () => {
     expect(inviteHoldKey("r1", "t1")).toBe("qual-invite-send:r1:t1");
     expect(inviteHoldKey("r1", "t2")).not.toBe(inviteHoldKey("r1", "t1"));
     expect(inviteHoldKey("r2", "t1")).not.toBe(inviteHoldKey("r1", "t1"));
+  });
+
+  it("reads back the registration and team a not-picked row names", () => {
+    const reg = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const team = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    expect(parseNotSelectedSummary(notSelectedSummary(reg, team))).toBe(
+      `${reg}:${team}`,
+    );
+    expect(parseNotSelectedSummary(inviteSummary(reg, team))).toBeNull();
+    expect(
+      parseNotSelectedSummary(`${notSelectedSummary(reg, team)} x`),
+    ).toBeNull();
   });
 
   it("invites carry the team's own password and the IST window", () => {

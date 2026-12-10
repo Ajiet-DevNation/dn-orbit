@@ -342,7 +342,8 @@ export const qualifierLinkSchema = z.object({
 const eventIdField = z.string().min(1).max(100);
 
 // Results go out for real through the roster's team decisions, one team at
-// a time; only their test sample is sent here.
+// a time; only their test sample is sent here. "not-selected" is the email
+// to teams the results left out, sent here for real in batches.
 export const qualifierSendSchema = z.discriminatedUnion("kind", [
   z.object({
     eventId: eventIdField,
@@ -353,6 +354,11 @@ export const qualifierSendSchema = z.discriminatedUnion("kind", [
     eventId: eventIdField,
     kind: z.literal("results"),
     mode: z.literal("test"),
+  }),
+  z.object({
+    eventId: eventIdField,
+    kind: z.literal("not-selected"),
+    mode: z.enum(["test", "real"]),
   }),
 ]);
 

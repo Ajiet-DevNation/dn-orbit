@@ -3,10 +3,15 @@ import { PixelPageHeader } from "@/components/admin/PixelPageHeader";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseFormSchema } from "@/lib/forms";
-import { displayYearGroup, proposeShortlist, rankTeams } from "@/lib/qualifier";
+import {
+  displayYearGroup,
+  notSelectedTeams,
+  proposeShortlist,
+  rankTeams,
+} from "@/lib/qualifier";
 import { windowState } from "@/lib/qualifier-locks";
-import { loadResults } from "@/lib/qualifier-results";
-import { hasInvite, invitedLog } from "@/lib/qualifier-send";
+import { loadResults, resultsOut } from "@/lib/qualifier-results";
+import { hasInvite, invitedLog, notSelectedLog } from "@/lib/qualifier-send";
 import { canAccessAdmin } from "@/lib/roles";
 import {
   answerMix,
@@ -145,14 +150,18 @@ export default async function AdminEventRosterPage({
   // The online qualifier's ranking and proposed shortlist (lib/qualifier.ts).
   let qualifierRows: QualifierRow[] = [];
   let invites = { total: 0, sent: 0 };
+  // Members of teams the results left out, and how many have that email.
+  let notPicked = { total: 0, sent: 0 };
+  let announced = false;
   if (qualifier && teamConfig) {
-    const [loaded, members, done] = await Promise.all([
+    const [loaded, members, done, notPickedDone] = await Promise.all([
       loadResults(id, event.formSchema),
       db.registration.findMany({
         where: { eventId: id, team: { isTest: false } },
         select: { id: true, teamId: true },
       }),
       invitedLog(),
+      notSelectedLog(),
     ]);
     // Test teams are ranked apart: they never take a real team's place.
     const real = rankTeams(loaded.filter((t) => !t.isTest));
@@ -166,6 +175,15 @@ export default async function AdminEventRosterPage({
       total: members.length,
       sent: members.filter((m) => hasInvite(done, m.id, m.teamId)).length,
     };
+    // Same rule as the send (lib/qualifier-send.ts sendRealNotSelected).
+    const left = new Set(notSelectedTeams(real, proposal).map((t) => t.id));
+    const leftOut = members.filter((m) => m.teamId && left.has(m.teamId));
+    notPicked = {
+      total: leftOut.length,
+      sent: leftOut.filter((m) => notPickedDone.has(`${m.id}:${m.teamId}`))
+        .length,
+    };
+    announced = resultsOut(qualifier, loaded);
     qualifierRows = [...real, ...tests].map((t) => ({
       teamId: t.id,
       name: t.name,
@@ -219,6 +237,8 @@ export default async function AdminEventRosterPage({
             testEndsAt: qualifier.testEndsAt?.toISOString() ?? null,
           }}
           invites={invites}
+          notPicked={notPicked}
+          announced={announced}
           state={windowState(qualifier)}
         />
       )}

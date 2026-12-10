@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { qualifierInviteMail, qualifierLinkMail } from "./qualifier-mail";
+import {
+  qualifierInviteMail,
+  qualifierLinkMail,
+  qualifierNotSelectedMail,
+} from "./qualifier-mail";
 
 describe("qualifier mails", () => {
   const invite = qualifierInviteMail({
@@ -39,5 +43,31 @@ describe("qualifier mails", () => {
     expect(m.text).toContain("link?token=abc");
     expect(m.html).toContain("link?token=abc");
     expect(m.text).toContain("30 minutes");
+  });
+
+  it("tells a left-out team its place and links the shortlist", () => {
+    const base = {
+      name: "Asha <b>",
+      teamName: "Root & Kits",
+      eventTitle: "Capture The Flag 2.0",
+      url: "https://www.devnation.club/ctf/shortlisted",
+    };
+    const m = qualifierNotSelectedMail({
+      ...base,
+      standing: { rank: 17, score: 450 },
+    });
+    expect(m.subject).toContain("Capture The Flag 2.0");
+    for (const s of [m.text, m.html]) {
+      expect(s).toContain("#17 on the final board with 450 points");
+      expect(s).toContain("https://www.devnation.club/ctf/shortlisted");
+    }
+    expect(m.text).toContain("wasn't picked");
+    expect(m.html).toContain("Asha &lt;b&gt;");
+    expect(m.html).toContain("Root &amp; Kits");
+    expect(m.html).not.toContain("<b>");
+
+    const idle = qualifierNotSelectedMail({ ...base, standing: null });
+    expect(idle.text).toContain("didn't capture a lock");
+    expect(idle.text).not.toContain("final board");
   });
 });
