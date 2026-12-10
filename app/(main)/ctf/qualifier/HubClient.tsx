@@ -3,12 +3,17 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PixelArrow, PixelCheck } from "@/components/ui/PixelIcons";
+import type { BoardYearGroup } from "@/lib/qualifier";
 import type { LockMeta } from "@/lib/qualifier-locks";
 import type { Board } from "@/lib/qualifier-results";
 import { Panel } from "./QualifierShell";
 
 const POLL_MS = 15_000;
 const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Board scopes: the global list plus one tab per year (4th separate). */
+type BoardTab = "all" | BoardYearGroup;
+const TABS: BoardTab[] = ["all", "1st", "2nd", "3rd", "4th"];
 
 /** The lock list beside the team's score and the live board, refreshed every
  *  15 s so a teammate's capture shows up without a reload. */
@@ -23,6 +28,9 @@ export function HubClient({
   open: boolean;
 }) {
   const [board, setBoard] = useState(initial);
+  // Opens on the viewer's own year; polling refreshes rows only, so it never
+  // resets the tab the participant picked.
+  const [tab, setTab] = useState<BoardTab>(() => initial.mine?.group ?? "all");
   useEffect(() => {
     const tick = async () => {
       if (document.hidden) return;
@@ -46,6 +54,16 @@ export function HubClient({
 
   const mine = board.mine;
   const total = locks.reduce((s, l) => s + l.points, 0);
+  const visible =
+    tab === "all"
+      ? board.rows
+      : board.rows
+          .filter((r) => r.group === tab)
+          .sort(
+            (a, b) =>
+              (a.groupRank ?? Number.POSITIVE_INFINITY) -
+              (b.groupRank ?? Number.POSITIVE_INFINITY),
+          );
 
   return (
     // Phone: team, locks, board. Laptop: locks left, team and board right.
@@ -160,8 +178,31 @@ export function HubClient({
             Frozen for the final minutes. Your own score above stays live.
           </p>
         )}
-        {board.rows.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No teams yet.</p>
+        <fieldset className="m-0 flex flex-wrap gap-1.5 border-0 p-0">
+          <legend className="sr-only">Filter board by year</legend>
+          {TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={tab === t}
+              onClick={() => setTab(t)}
+              className={`retro border-2 px-2 py-1 text-[8px] tracking-widest transition-colors ${tab === t ? "border-brand bg-brand/10 text-brand-light" : "border-white/15 text-muted-foreground hover:text-white"}`}
+            >
+              {t === "all"
+                ? "ALL"
+                : `${t.toUpperCase()}${mine?.group === t ? " ★" : ""}`}
+            </button>
+          ))}
+        </fieldset>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          {tab === "all"
+            ? "Global board — every team, ranked overall."
+            : `Ranked within ${tab}-year teams only.`}
+        </p>
+        {visible.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {tab === "all" ? "No teams yet." : "No teams in this year yet."}
+          </p>
         ) : (
           <div className="max-h-[26rem] overflow-y-auto">
             <table className="w-full text-left text-xs">
@@ -174,21 +215,30 @@ export function HubClient({
                 </tr>
               </thead>
               <tbody>
-                {board.rows.map((r) => {
+                {visible.map((r) => {
                   // Nothing captured, no hint: no place on the board yet.
                   const unranked = r.locks === 0 && r.score === 0;
+                  const shownRank = unranked
+                    ? "–"
+                    : tab === "all"
+                      ? r.rank
+                      : (r.groupRank ?? "–");
                   return (
                     <tr
                       key={`${r.rank}-${r.name}`}
                       className={`border-t border-white/10 ${r.you ? "bg-brand/[0.08] text-brand-light" : unranked ? "text-white/40" : "text-white/80"}`}
                     >
-                      <td className="py-2 pr-2 tabular-nums">
-                        {unranked ? "–" : r.rank}
-                      </td>
+                      <td className="py-2 pr-2 tabular-nums">{shownRank}</td>
                       <td className="max-w-[9rem] py-2 pr-2">
                         <span className="block truncate">
                           {r.name}
                           {r.you && " (you)"}
+                          {tab === "all" && r.group && (
+                            <span className="text-muted-foreground">
+                              {" "}
+                              · {r.group.toUpperCase()}
+                            </span>
+                          )}
                         </span>
                         {r.picked && (
                           <span className="retro mt-1 inline-block border border-brand px-1 py-0.5 text-[7px] text-brand-light">
