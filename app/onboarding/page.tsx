@@ -24,15 +24,20 @@ import {
 } from "@/components/ui/8bit-select";
 import { toast } from "@/components/ui/8bit-toast";
 import { PixelStarfield } from "@/components/ui/PixelStarfield";
+import { RollNumberInput } from "@/components/ui/roll-number-input";
 import { BRANCHES, isValidYear, yearsFor } from "@/lib/recruitment";
 import {
   departmentCodeFor,
+  isAjietUsn,
   isRollNumber,
   isStudentId,
   normalizeStudentId,
   reconcileStudentId,
+  rollNumberSuffix,
   studentIdHint,
   studentIdLabel,
+  usesLockedRollPrefix,
+  withDepartmentPrefix,
 } from "@/lib/usn";
 import { cn } from "@/lib/utils";
 
@@ -319,20 +324,34 @@ export default function OnboardingPage() {
                 {!isFaculty && (
                   <div className="grid gap-3">
                     <Label htmlFor="usn">{studentIdLabel(yearNum)}</Label>
-                    <Input
-                      id="usn"
-                      placeholder={
-                        yearNum === 1
-                          ? `${departmentCodeFor(branch) ?? "CS"}-14-A`
-                          : "4JK24CS014"
-                      }
-                      value={usn}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                        setUsn(normalizeStudentId(e.target.value))
-                      }
-                      className="[&_input]:uppercase"
-                      aria-invalid={!!fieldErrors.usn}
-                    />
+                    {usesLockedRollPrefix(usn, yearNum, branch) ? (
+                      <RollNumberInput
+                        id="usn"
+                        code={departmentCodeFor(branch) ?? ""}
+                        value={rollNumberSuffix(usn, branch)}
+                        placeholder="01-G"
+                        invalid={!!fieldErrors.usn}
+                        autoCapitalize="characters"
+                        onChange={(s) =>
+                          setUsn(withDepartmentPrefix(s, branch))
+                        }
+                      />
+                    ) : (
+                      <Input
+                        id="usn"
+                        placeholder={
+                          yearNum === 1 && !isAjietUsn(usn)
+                            ? "14-A"
+                            : "4JK24CS014"
+                        }
+                        value={usn}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                          setUsn(normalizeStudentId(e.target.value))
+                        }
+                        className="[&_input]:uppercase"
+                        aria-invalid={!!fieldErrors.usn}
+                      />
+                    )}
                     {fieldErrors.usn && (
                       <p className={FIELD_ERROR}>{fieldErrors.usn}</p>
                     )}

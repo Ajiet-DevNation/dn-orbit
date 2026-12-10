@@ -2,6 +2,7 @@
 // submission validator shared by the client renderer and the server route.
 
 import {
+  departmentCodeFor,
   isRollNumber,
   isStudentId,
   normalizeStudentId,
@@ -269,6 +270,9 @@ export interface ValidateArgs {
   isMember?: boolean;
   /** Year of study, 1–4. Year 1 asks for a roll number instead of a USN. */
   year?: number;
+  /** Department/branch whose code a year-1 roll number must start with.
+   *  Picks/locks the roll-number prefix; not stored. */
+  branch?: string;
   input: SubmissionInput;
 }
 
@@ -310,12 +314,24 @@ export function validateSubmission(args: ValidateArgs): ValidateResult {
     // however it was typed.
     usn = normalizeStudentId(input.usn ?? "");
     if (!args.isMember && args.year == null) errors.year = "Select your year";
+    // The department picks the locked roll-number prefix, so a year-1
+    // non-member must give one (members use their account branch).
+    if (!args.isMember && args.year === 1 && !args.branch)
+      errors.branch = "Select your department";
     if (!usn) {
       errors.usn = "USN / College ID is required";
     } else if (usn.length > MAX_USN_LEN) {
       errors.usn = "USN is too long";
     } else if (!isStudentId(usn, args.year)) {
-      errors.usn = studentIdHint(args.year);
+      errors.usn = studentIdHint(args.year, args.branch);
+    } else if (
+      args.year === 1 &&
+      args.branch &&
+      isRollNumber(usn) &&
+      departmentCodeFor(args.branch) &&
+      !usn.startsWith(`${departmentCodeFor(args.branch)}-`)
+    ) {
+      errors.usn = `Roll numbers in ${args.branch} start with ${departmentCodeFor(args.branch)}-`;
     } else if (
       !isRollNumber(usn) && // a roll number has no USN pattern to satisfy
       args.usnPattern &&

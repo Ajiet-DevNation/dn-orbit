@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/8bit-select";
 import { toast } from "@/components/ui/8bit-toast";
 import { PixelArrow, PixelCheck } from "@/components/ui/PixelIcons";
+import { RollNumberInput } from "@/components/ui/roll-number-input";
 import {
   AUDIENCE_BADGE_LABELS,
   type EventAudience,
@@ -23,7 +24,7 @@ import {
   usnRequiredFor,
   validateSubmission,
 } from "@/lib/forms";
-import { YEARS } from "@/lib/recruitment";
+import { BRANCHES, YEARS } from "@/lib/recruitment";
 import { smoothScrollTo } from "@/lib/smooth-scroll";
 import {
   TEAM_ERROR_KEYS,
@@ -31,10 +32,15 @@ import {
   validateTeamChoice,
 } from "@/lib/teams";
 import {
+  departmentCodeFor,
+  isAjietUsn,
   normalizeStudentId,
   reconcileStudentId,
+  rollNumberSuffix,
   studentIdHint,
   studentIdLabel,
+  usesLockedRollPrefix,
+  withDepartmentPrefix,
 } from "@/lib/usn";
 import { FieldCard } from "./FieldCard";
 import { PixelFormField } from "./PixelFormField";
@@ -91,6 +97,8 @@ export function RegistrationForm({
     usn?: string;
     /** From the account; year 1 means the ID above is a roll number. */
     year?: number | null;
+    /** From the account; locks the roll number's department prefix. */
+    branch?: string | null;
   } | null;
 }) {
   const meta: EventMeta = {
@@ -109,6 +117,10 @@ export function RegistrationForm({
   // is labelled from their account's year instead.
   const [year, setYear] = useState<number | null>(prefill?.year ?? null);
   const effectiveYear = isMember ? (prefill?.year ?? null) : year;
+  // The department whose code prefixes a year-1 roll number. Members use
+  // their account branch; non-members pick it beside the year question.
+  const [branch, setBranch] = useState(prefill?.branch ?? "");
+  const effectiveBranch = isMember ? (prefill?.branch ?? null) : branch || null;
   const [responses, setResponses] = useState<Record<string, unknown>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Editing a field clears its error; the full check runs again on submit.
@@ -273,6 +285,7 @@ export function RegistrationForm({
       isMember,
       schema,
       year: effectiveYear ?? undefined,
+      branch: effectiveBranch ?? undefined,
       input: { name, email, usn, responses },
     });
     if (!local.ok) {
@@ -292,6 +305,8 @@ export function RegistrationForm({
           usn,
           // The same year validation just ran with; not stored on the row.
           year: effectiveYear ?? undefined,
+          // Same for the department behind the locked roll-number prefix.
+          branch: isMember ? undefined : branch || undefined,
           responses,
         }),
       });
@@ -480,7 +495,7 @@ export function RegistrationForm({
                     setYear(next);
                     // A roll number only fits year 1; switching to a USN-only
                     // year clears one rather than submitting a stale shape.
-                    setUsn((u) => reconcileStudentId(u, next, null));
+                    setUsn((u) => reconcileStudentId(u, next, branch || null));
                     clearError("usn");
                     clearError("year");
                   }}
@@ -499,6 +514,38 @@ export function RegistrationForm({
               </FieldCard>
             )}
 
+            {askYear && year === 1 && (
+              <FieldCard
+                htmlFor="reg-branch"
+                label="DEPARTMENT"
+                required
+                error={errors.branch}
+              >
+                <Select
+                  value={branch}
+                  onValueChange={(v) => {
+                    setBranch(v);
+                    // The prefix follows the department; the typed
+                    // roll/section suffix is kept.
+                    setUsn((u) => reconcileStudentId(u, 1, v));
+                    clearError("usn");
+                    clearError("branch");
+                  }}
+                >
+                  <SelectTrigger id="reg-branch" aria-invalid={!!errors.branch}>
+                    <SelectValue placeholder="Select department" />
+                  </SelectTrigger>
+                  <SelectContent className="z-[200] dark">
+                    {BRANCHES.map((b) => (
+                      <SelectItem key={b} value={b}>
+                        {b}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FieldCard>
+            )}
+
             {showUsn && (
               <FieldCard
                 htmlFor="reg-usn"
@@ -508,24 +555,42 @@ export function RegistrationForm({
                 description={
                   usnLocked
                     ? "Linked to your account."
-                    : studentIdHint(effectiveYear)
+                    : studentIdHint(effectiveYear, effectiveBranch)
                 }
               >
-                <Input
-                  id="reg-usn"
-                  value={usn}
-                  disabled={usnLocked}
-                  placeholder={
-                    effectiveYear === 1 ? "CS-14-A" : "e.g. 4JK24CS014"
-                  }
-                  autoCapitalize="characters"
-                  aria-invalid={!!errors.usn}
-                  onChange={(e) => {
-                    // typed as cs 5 a or 4jk 24 cs014, kept canonical
-                    setUsn(normalizeStudentId(e.target.value));
-                    clearError("usn");
-                  }}
-                />
+                {!usnLocked &&
+                usesLockedRollPrefix(usn, effectiveYear, effectiveBranch) ? (
+                  <RollNumberInput
+                    id="reg-usn"
+                    code={departmentCodeFor(effectiveBranch) ?? ""}
+                    value={rollNumberSuffix(usn, effectiveBranch)}
+                    placeholder="01-G"
+                    invalid={!!errors.usn}
+                    autoCapitalize="characters"
+                    onChange={(s) => {
+                      setUsn(withDepartmentPrefix(s, effectiveBranch));
+                      clearError("usn");
+                    }}
+                  />
+                ) : (
+                  <Input
+                    id="reg-usn"
+                    value={usn}
+                    disabled={usnLocked}
+                    placeholder={
+                      isAjietUsn(usn) || effectiveYear !== 1
+                        ? "e.g. 4JK24CS014"
+                        : "14-A"
+                    }
+                    autoCapitalize="characters"
+                    aria-invalid={!!errors.usn}
+                    onChange={(e) => {
+                      // typed as cs 5 a or 4jk 24 cs014, kept canonical
+                      setUsn(normalizeStudentId(e.target.value));
+                      clearError("usn");
+                    }}
+                  />
+                )}
               </FieldCard>
             )}
 

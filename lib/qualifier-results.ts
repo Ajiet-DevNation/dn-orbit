@@ -3,11 +3,18 @@
 
 import { db } from "./db";
 import { parseFormSchema } from "./forms";
-import { asOf, rankTeams, type TeamResult } from "./qualifier";
+import {
+  asOf,
+  type BoardYearGroup,
+  displayYearGroup,
+  groupRanks,
+  rankTeams,
+  type TeamResult,
+} from "./qualifier";
 import { freezesAt } from "./qualifier-locks";
 import type { TeamDecision } from "./teams";
 
-/** The "Year of study" form field, shown per team to admins. */
+/** The "Year of study" form field: the admin roster and board year tabs. */
 const YEAR_FIELD_LABEL = /\byear\b/i;
 
 export function yearFieldId(formSchema: unknown): string | null {
@@ -24,8 +31,8 @@ export interface LoadedTeam extends TeamResult {
 }
 
 /** Every team with its captures and hints. Given the event's form, it also
- *  loads each member's year, which only the admin roster shows; the board
- *  skips it. The caller already has the form, so no second event read. */
+ *  loads each member's year, which the admin roster and the board's year
+ *  tabs show. The admin caller already has the form, so no second event read. */
 export async function loadResults(
   eventId: string,
   formSchema?: unknown,
@@ -63,6 +70,11 @@ export async function loadResults(
 
 export interface BoardRow {
   rank: number;
+  /** The team's majority year for the board tabs (4th separate); null when
+   *  nobody answered. */
+  group: BoardYearGroup | null;
+  /** Rank inside `group`; null exactly when `group` is null. */
+  groupRank: number | null;
   name: string;
   score: number;
   locks: number;
@@ -78,8 +90,13 @@ export interface Board {
   /** The window is over and the shortlist is out: the final board. */
   announced: boolean;
   rows: BoardRow[];
-  /** The viewer's team, always live. */
-  mine: { score: number; solved: number[]; hints: number[] } | null;
+  /** The viewer's team, always live. `group` picks its default board tab. */
+  mine: {
+    score: number;
+    solved: number[];
+    hints: number[];
+    group: BoardYearGroup | null;
+  } | null;
 }
 
 /** The results are out once a real team is shortlisted after the window. */
@@ -98,14 +115,24 @@ export async function boardFor(
   teamId: string | null,
   now = new Date(),
 ): Promise<Board> {
-  const teams = (await loadResults(q.eventId)).filter(
+  const event = await db.event.findUnique({
+    where: { id: q.eventId },
+    select: { formSchema: true },
+  });
+  const teams = (await loadResults(q.eventId, event?.formSchema)).filter(
     (t) => !t.isTest || t.id === teamId,
   );
   const announced = resultsOut(q, teams, now);
   const freeze = freezesAt(q);
   const frozenAt = !announced && now >= freeze ? freeze : null;
-  const rows = rankTeams(teams.map((t) => asOf(t, frozenAt))).map((t) => ({
+  // One snapshot feeds both rankings, so the tabs cannot disagree with the
+  // freeze (or with each other).
+  const snapshot = teams.map((t) => asOf(t, frozenAt));
+  const grouped = groupRanks(snapshot);
+  const rows = rankTeams(snapshot).map((t) => ({
     rank: t.rank,
+    group: grouped.get(t.id)?.group ?? null,
+    groupRank: grouped.get(t.id)?.groupRank ?? null,
     name: t.name,
     score: t.score,
     locks: t.solves.length,
@@ -118,6 +145,7 @@ export async function boardFor(
         score: rankTeams([own])[0].score,
         solved: own.solves.map((s) => s.lock),
         hints: own.hints.map((h) => h.lock),
+        group: displayYearGroup(own.years),
       }
     : null;
   return { frozen: frozenAt != null, announced, rows, mine };

@@ -6,7 +6,7 @@ import { parseFormSchema } from "@/lib/forms";
 import { proposeShortlist, rankTeams, yearGroup } from "@/lib/qualifier";
 import { windowState } from "@/lib/qualifier-locks";
 import { loadResults } from "@/lib/qualifier-results";
-import { invitedIds } from "@/lib/qualifier-send";
+import { hasInvite, invitedLog } from "@/lib/qualifier-send";
 import { canAccessAdmin } from "@/lib/roles";
 import {
   answerMix,
@@ -150,9 +150,9 @@ export default async function AdminEventRosterPage({
       loadResults(id, event.formSchema),
       db.registration.findMany({
         where: { eventId: id, team: { isTest: false } },
-        select: { id: true },
+        select: { id: true, teamId: true },
       }),
-      invitedIds(),
+      invitedLog(),
     ]);
     // Test teams are ranked apart: they never take a real team's place.
     const real = rankTeams(loaded.filter((t) => !t.isTest));
@@ -164,7 +164,7 @@ export default async function AdminEventRosterPage({
     );
     invites = {
       total: members.length,
-      sent: members.filter((m) => done.has(m.id)).length,
+      sent: members.filter((m) => hasInvite(done, m.id, m.teamId)).length,
     };
     qualifierRows = [...real, ...tests].map((t) => ({
       teamId: t.id,

@@ -3,9 +3,12 @@ import {
   answerFor,
   answerMatches,
   asOf,
+  BOARD_YEAR_GROUPS,
   boardingFor,
+  displayYearGroup,
   dockingCodeFor,
   flagFor,
+  groupRanks,
   morseFor,
   orreryFor,
   passProof,
@@ -61,9 +64,13 @@ import {
 } from "./qualifier-orrery";
 import { encodePng } from "./qualifier-png";
 import {
-  invitedId,
+  autoInviteDue,
+  hasInvite,
+  type InvitedLog,
   inviteFor,
+  inviteHoldKey,
   inviteSummary,
+  parseInviteSummary,
   testSubject,
 } from "./qualifier-send";
 import {
@@ -653,6 +660,54 @@ describe("year groups", () => {
   });
 });
 
+describe("display year groups", () => {
+  it("keeps 4th separate, unlike the seat grouping", () => {
+    expect(displayYearGroup(["4th", "4th", "2nd"])).toBe("4th");
+    expect(yearGroup(["4th", "4th", "2nd"])).toBe("3rd"); // seats: unchanged
+  });
+
+  it("takes the majority, the younger year on a tie", () => {
+    expect(displayYearGroup(["3rd", "3rd", "1st"])).toBe("3rd");
+    expect(displayYearGroup(["4th", "3rd"])).toBe("3rd");
+    expect(displayYearGroup(["2nd", "1st"])).toBe("1st");
+    expect(displayYearGroup([null, "", "5th"])).toBeNull();
+    expect(displayYearGroup([])).toBeNull();
+    expect(BOARD_YEAR_GROUPS).toEqual(["1st", "2nd", "3rd", "4th"]);
+  });
+
+  it("ranks each year separately; ties share within a year only", () => {
+    // Local factory (the existing describes keep their own): one solve worth
+    // `score`, reached earlier the higher the score; years filled or empty.
+    const a = (id: string, score: number, year: string | null): TeamResult => ({
+      id,
+      name: id,
+      size: 4,
+      years: year ? Array(4).fill(year) : [],
+      solves: [
+        {
+          lock: 1,
+          points: score,
+          solvedAt: new Date(Date.UTC(2026, 11, 9, 0, 1000 - score)),
+        },
+      ],
+      hints: [],
+    });
+    const teams = [
+      a("first-a", 100, "1st"),
+      a("first-b", 100, "1st"), // full tie with first-a inside 1st
+      a("third-a", 100, "3rd"), // same score, different year: own #1
+      a("fourth-a", 50, "4th"),
+      a("none-a", 999, null), // years: [] -> null group
+    ];
+    const ranks = groupRanks(teams);
+    expect(ranks.get("first-a")).toEqual({ group: "1st", groupRank: 1 });
+    expect(ranks.get("first-b")).toEqual({ group: "1st", groupRank: 1 });
+    expect(ranks.get("third-a")).toEqual({ group: "3rd", groupRank: 1 });
+    expect(ranks.get("fourth-a")).toEqual({ group: "4th", groupRank: 1 });
+    expect(ranks.get("none-a")).toEqual({ group: null, groupRank: null });
+  });
+});
+
 describe("proposeShortlist", () => {
   const team = (
     id: string,
@@ -766,11 +821,67 @@ describe("qualifier sends", () => {
     },
   };
 
-  it("reads back the registration an invite row names", () => {
+  it("reads back the registration and team an invite row names", () => {
     const id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    expect(invitedId(inviteSummary(id))).toBe(id);
-    expect(invitedId("Qualifier invite sent to registration x")).toBeNull();
-    expect(invitedId(`${inviteSummary(id)} extra`)).toBeNull();
+    const team = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    expect(parseInviteSummary(inviteSummary(id, team))).toEqual({
+      registrationId: id,
+      teamId: team,
+    });
+    // Rows written before the team was recorded still parse, team unknown.
+    expect(
+      parseInviteSummary(`Qualifier invite sent to registration ${id}`),
+    ).toEqual({ registrationId: id, teamId: null });
+    expect(
+      parseInviteSummary("Qualifier invite sent to registration x"),
+    ).toBeNull();
+    expect(parseInviteSummary(`${inviteSummary(id, team)} extra`)).toBeNull();
+  });
+
+  it("counts legacy rows as invited for any team, new rows per team", () => {
+    const log: InvitedLog = {
+      teams: new Set(["r1:t1"]),
+      legacy: new Set(["r2"]),
+    };
+    expect(hasInvite(log, "r1", "t1")).toBe(true);
+    expect(hasInvite(log, "r1", "t2")).toBe(false); // recreated team: not invited
+    expect(hasInvite(log, "r2", "t9")).toBe(true); // legacy: invited before this change
+    expect(hasInvite(log, "r3", "t1")).toBe(false);
+  });
+
+  it("auto-invite is due only while open, for real teams not yet invited", () => {
+    const win = {
+      startsAt: new Date("2026-12-09T15:30:00Z"),
+      endsAt: new Date("2026-12-10T18:29:59Z"),
+    };
+    const invited: InvitedLog = {
+      teams: new Set(["r1:t1"]),
+      legacy: new Set(),
+    };
+    const due = (over: Partial<Parameters<typeof autoInviteDue>[0]>) =>
+      autoInviteDue({
+        qualifier: win,
+        isTestTeam: false,
+        invited,
+        registrationId: "r2",
+        teamId: "t1",
+        now: new Date("2026-12-09T16:00:00Z"),
+        ...over,
+      });
+    expect(due({})).toBe(true);
+    expect(due({ qualifier: null })).toBe(false);
+    expect(due({ now: new Date("2026-12-09T15:29:59Z") })).toBe(false); // not open yet
+    expect(due({ now: win.startsAt })).toBe(true); // opens at startsAt
+    expect(due({ now: win.endsAt })).toBe(false); // over at endsAt
+    expect(due({ isTestTeam: true })).toBe(false);
+    expect(due({ registrationId: "r1" })).toBe(false); // already invited, this team
+    expect(due({ registrationId: "r1", teamId: "t2" })).toBe(true); // recreated team
+  });
+
+  it("send holds are per registration and team, so a recreated team is not held by the old invite", () => {
+    expect(inviteHoldKey("r1", "t1")).toBe("qual-invite-send:r1:t1");
+    expect(inviteHoldKey("r1", "t2")).not.toBe(inviteHoldKey("r1", "t1"));
+    expect(inviteHoldKey("r2", "t1")).not.toBe(inviteHoldKey("r1", "t1"));
   });
 
   it("invites carry the team's own password and the IST window", () => {

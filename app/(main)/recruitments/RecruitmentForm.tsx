@@ -25,6 +25,7 @@ import { Textarea } from "@/components/ui/8bit-textarea";
 import { toast } from "@/components/ui/8bit-toast";
 import { PixelFrame } from "@/components/ui/PixelFrame";
 import { PixelArrow } from "@/components/ui/PixelIcons";
+import { RollNumberInput } from "@/components/ui/roll-number-input";
 import { useSpriteSheet } from "@/hooks/useSpriteSheet";
 import {
   ABOUT_MAX_WORDS,
@@ -40,10 +41,14 @@ import {
 import { loopFrame } from "@/lib/sprite";
 import {
   departmentCodeFor,
+  isAjietUsn,
   normalizeStudentId,
   reconcileStudentId,
+  rollNumberSuffix,
   studentIdHint,
   studentIdLabel,
+  usesLockedRollPrefix,
+  withDepartmentPrefix,
 } from "@/lib/usn";
 import { cn } from "@/lib/utils";
 import { MissionProgress } from "./MissionProgress";
@@ -406,6 +411,23 @@ export function RecruitmentForm({ open }: { open: boolean }) {
         </>
       );
     }
+    if (
+      k === "usn" &&
+      usesLockedRollPrefix(values.usn, usnYear, values.branch)
+    ) {
+      return (
+        <RollNumberInput
+          id={id}
+          code={departmentCodeFor(values.branch) ?? ""}
+          value={rollNumberSuffix(values.usn, values.branch)}
+          placeholder="01-G"
+          invalid={invalid}
+          describedBy={describedBy}
+          autoCapitalize="characters"
+          onChange={(s) => set("usn")(withDepartmentPrefix(s, values.branch))}
+        />
+      );
+    }
     const f = FIELDS[k];
     return (
       <Input
@@ -414,8 +436,8 @@ export function RecruitmentForm({ open }: { open: boolean }) {
         value={values[k]}
         autoComplete={f.autoComplete}
         placeholder={
-          k === "usn" && usnYear === 1
-            ? `${departmentCodeFor(values.branch) ?? "CS"}-14-A`
+          k === "usn" && usnYear === 1 && !isAjietUsn(values.usn)
+            ? "14-A"
             : f.placeholder
         }
         aria-invalid={invalid}
