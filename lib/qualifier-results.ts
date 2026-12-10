@@ -90,7 +90,7 @@ export interface Board {
   /** The window is over and the shortlist is out: the final board. */
   announced: boolean;
   rows: BoardRow[];
-  /** The viewer's team, always live. `group` picks its default board tab. */
+  /** The viewer's team, always live. `group` stars its year tab. */
   mine: {
     score: number;
     solved: number[];

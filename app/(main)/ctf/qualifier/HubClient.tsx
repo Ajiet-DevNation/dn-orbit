@@ -28,9 +28,9 @@ export function HubClient({
   open: boolean;
 }) {
   const [board, setBoard] = useState(initial);
-  // Opens on the viewer's own year; polling refreshes rows only, so it never
-  // resets the tab the participant picked.
-  const [tab, setTab] = useState<BoardTab>(() => initial.mine?.group ?? "all");
+  // Opens on ALL: seats go by the overall board, so a year tab alone would
+  // mislead. Polling refreshes rows only, so it never resets the tab picked.
+  const [tab, setTab] = useState<BoardTab>("all");
   useEffect(() => {
     const tick = async () => {
       if (document.hidden) return;
@@ -197,7 +197,7 @@ export function HubClient({
         <p className="text-[11px] leading-relaxed text-muted-foreground">
           {tab === "all"
             ? "Global board — every team, ranked overall."
-            : `Ranked within ${tab}-year teams only.`}
+            : `Ranked within ${tab}-year teams only. Picks go by the ALL board.`}
         </p>
         {visible.length === 0 ? (
           <p className="text-xs text-muted-foreground">
