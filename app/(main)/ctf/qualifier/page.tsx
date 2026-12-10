@@ -217,6 +217,14 @@ export default async function QualifierHub({
               ? "The qualifier is over. Shortlisted teams are marked on the board below, and every member of a picked or waitlisted team has an email."
               : "The qualifier is over. Picked and waitlisted teams get an email, and this board marks the picked teams."}
           </p>
+          {board.announced && (
+            <Link
+              href="/ctf/shortlisted"
+              className="retro flex w-fit items-center gap-2 text-[9px] text-brand-light transition-colors hover:text-white"
+            >
+              SEE THE LAUNCH LIST <PixelArrow dir="right" />
+            </Link>
+          )}
         </Panel>
       )}
       <HubClient locks={locks} initial={board} open={state === "open"} />
