@@ -341,7 +341,7 @@ export function rankTeams<T extends TeamResult>(
   return scored;
 }
 
-// ── Year groups and the proposed shortlist ───────────────────────────────────
+// ── Year groups (shown to admins) and the proposed shortlist ─────────────────
 
 export const YEAR_GROUPS = ["1st", "2nd", "3rd"] as const;
 export type YearGroup = (typeof YEAR_GROUPS)[number];
@@ -366,10 +366,11 @@ export type Proposal = "shortlisted" | "waitlisted" | null;
 /** Teams after the shortlist that get the waiting-list email. */
 export const WAITLIST_SIZE = 3;
 
-/** Equal seats per year group from the ranking, spare seats to the best
- *  remaining teams; the next WAITLIST_SIZE best are waitlisted and everyone
- *  else gets no decision (and no email). Only teams with `minSize` members
- *  and a score above 0 can be picked. Pass real teams only, not test teams. */
+/** The top `seats` teams on the leaderboard are shortlisted and the next
+ *  `waitlist` are waitlisted; everyone else gets no decision (and no email).
+ *  Only teams with `minSize` members and a score above 0 can be picked or
+ *  waitlisted: the rest are skipped, not counted. `ranked` must be in
+ *  rankTeams order. Pass real teams only, not test teams. */
 export function proposeShortlist(
   ranked: Ranked[],
   seats: number,
@@ -377,27 +378,12 @@ export function proposeShortlist(
   waitlist = WAITLIST_SIZE,
 ): Map<string, Proposal> {
   const out = new Map<string, Proposal>(ranked.map((t) => [t.id, null]));
-  const eligible = ranked.filter((t) => t.size >= minSize && t.score > 0);
-  const perGroup = Math.floor(seats / YEAR_GROUPS.length);
-  for (const g of YEAR_GROUPS)
-    eligible
-      .filter((t) => yearGroup(t.years) === g)
-      .slice(0, perGroup)
-      .forEach((t) => {
-        out.set(t.id, "shortlisted");
-      });
-  let taken = [...out.values()].filter((p) => p === "shortlisted").length;
-  let waiting = 0;
-  for (const t of eligible) {
-    if (out.get(t.id) === "shortlisted") continue;
-    if (taken < seats) {
-      out.set(t.id, "shortlisted");
-      taken++;
-    } else if (waiting < waitlist) {
-      out.set(t.id, "waitlisted");
-      waiting++;
-    } else break;
-  }
+  ranked
+    .filter((t) => t.size >= minSize && t.score > 0)
+    .slice(0, seats + waitlist)
+    .forEach((t, i) => {
+      out.set(t.id, i < seats ? "shortlisted" : "waitlisted");
+    });
   return out;
 }
 
