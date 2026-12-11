@@ -3,7 +3,7 @@ import { AboutTerminal, type TerminalLine } from "./AboutTerminal";
 // The About copy, delivered as a fake terminal session that types itself out as
 // you scroll through the pinned section. Kept to short lines so the pixel font
 // stays readable inside the terminal, and grouped so each command answers one
-// question: who, why, what we do, who we're part of, what this is, how to join.
+// question: who, why, what we do, what this is, how to join.
 const ABOUT_LINES: TerminalLine[] = [
   { type: "comment", text: "# devnation :: ajiet :: orbit" },
   { type: "input", text: "whoami" },
@@ -29,14 +29,6 @@ const ABOUT_LINES: TerminalLine[] = [
   { type: "input", text: "ls ~/activities" },
   { type: "output", text: "hackathons   workshops   peer-coding-nights" },
   { type: "output", text: "tech-talks   open-source-drives   showcases" },
-  { type: "comment", text: "" },
-
-  { type: "input", text: "cat nexus.txt" },
-  { type: "output", text: "part of Nexus, AJIET's student-led tech umbrella," },
-  {
-    type: "output",
-    text: "collaborating across clubs and powering Srinathon.",
-  },
   { type: "comment", text: "" },
 
   { type: "input", text: "./orbit --status" },

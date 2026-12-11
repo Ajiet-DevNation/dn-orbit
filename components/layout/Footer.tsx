@@ -22,6 +22,11 @@ const CONNECT: FooterLinkDef[] = [
     href: "https://www.instagram.com/_devnation/",
     external: true,
   },
+  {
+    label: "WhatsApp",
+    href: "https://chat.whatsapp.com/JtKD5pHbW0m5FIxAXfb7NV",
+    external: true,
+  },
   { label: "Contact", href: "mailto:aboobakkartwaha@gmail.com" },
 ];
 
@@ -120,8 +125,7 @@ export function Footer() {
           <BrandLink imageClassName="h-12 w-12" wordmarkClassName="text-2xl" />
 
           <p className="retro mt-8 max-w-md border-l-2 border-brand pl-4 text-[10px] leading-[2] text-zinc-300">
-            DevNation, the student developer community at AJIET. Part of Nexus,
-            AJIET&apos;s student-led tech umbrella.
+            DevNation, the student developer community at AJIET.
           </p>
 
           <div className="mt-10">
