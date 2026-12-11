@@ -1,3 +1,4 @@
+import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, Press_Start_2P } from "next/font/google";
 import "./globals.css";
@@ -119,6 +120,10 @@ export default function RootLayout({
           offset={48}
           className="dark retro"
         />
+        {/* Vercel Web Analytics: injects the tracking script in production
+            only (no-op in dev). The /next variant tracks App Router
+            navigations via usePathname/useSearchParams. */}
+        <Analytics />
       </body>
     </html>
   );
