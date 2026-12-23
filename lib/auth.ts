@@ -22,6 +22,7 @@ declare module "next-auth" {
       usn: string | null;
       branch: string | null;
       lcUsername: string | null;
+      githubUsername: string;
     } & DefaultSession["user"];
   }
   interface User {
@@ -271,6 +272,7 @@ const nextAuth = NextAuth({
               usn: true,
               branch: true,
               lcUsername: true,
+              githubUsername: true,
               name: true,
             },
           });
@@ -283,6 +285,7 @@ const nextAuth = NextAuth({
           token.usn = fresh.usn;
           token.branch = fresh.branch;
           token.lcUsername = fresh.lcUsername;
+          token.githubUsername = fresh.githubUsername;
           token.name = fresh.name;
           token.roleSyncedAt = Date.now();
         }
@@ -319,6 +322,8 @@ const nextAuth = NextAuth({
       session.user.usn = token.usn as string | null;
       session.user.branch = token.branch as string | null;
       session.user.lcUsername = token.lcUsername as string | null;
+      session.user.githubUsername =
+        (token.githubUsername as string | undefined) ?? "";
       // NOTE: the GitHub access token deliberately stays OUT of the session.
       // `/api/auth/session` is readable by client JS, so exposing it there would
       // leak the token to the browser. It lives only in the DB Account row,

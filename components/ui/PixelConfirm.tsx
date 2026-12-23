@@ -75,7 +75,7 @@ function PixelConfirmDialog({
         </>
       }
     >
-      <p className="font-mono text-sm leading-relaxed text-zinc-300">
+      <p className="wrap-anywhere font-mono text-sm leading-relaxed text-zinc-300">
         {message}
       </p>
       {typeToConfirm && (

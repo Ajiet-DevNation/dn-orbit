@@ -3,6 +3,12 @@
 @import "./shadcn-tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Phones held sideways: too short for a stacked popup. */
+@custom-variant short {
+  @media (max-height: 500px) {
+    @slot;
+  }
+}
 
 /* ── ORBIT Design System: CS_ARCHIVE_V1.0 ── */
 

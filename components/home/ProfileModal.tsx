@@ -179,29 +179,33 @@ export function ProfileModal({
         <div className="grid gap-10 md:grid-cols-[240px_1fr] md:gap-12">
           {/* ── Left: avatar + edit photo ── */}
           <div className="flex flex-col items-center gap-6">
-            <Avatar className="size-44">
-              {userImage ? (
-                <AvatarImage
-                  src={githubAvatarAt(userImage, 352)}
-                  alt={name}
-                  className="object-cover"
-                />
-              ) : (
-                <AvatarFallback>{initials}</AvatarFallback>
-              )}
-            </Avatar>
+            {/* Phones: a small photo beside the role, so the fields start on
+                the first screen. */}
+            <div className="flex items-center gap-5 md:flex-col md:gap-6">
+              <Avatar className="size-20 md:size-44">
+                {userImage ? (
+                  <AvatarImage
+                    src={githubAvatarAt(userImage, 352)}
+                    alt={name}
+                    className="object-cover"
+                  />
+                ) : (
+                  <AvatarFallback>{initials}</AvatarFallback>
+                )}
+              </Avatar>
 
-            {roleLabel && (
-              <span
-                className={`retro inline-block border-2 px-3 py-1.5 text-[9px] tracking-widest uppercase ${
-                  isAdmin
-                    ? "border-brand bg-brand/[0.08] text-brand-light"
-                    : "border-white/25 bg-white/[0.04] text-zinc-300"
-                }`}
-              >
-                {roleLabel}
-              </span>
-            )}
+              {roleLabel && (
+                <span
+                  className={`retro inline-block border-2 px-3 py-1.5 text-[9px] tracking-widest uppercase ${
+                    isAdmin
+                      ? "border-brand bg-brand/[0.08] text-brand-light"
+                      : "border-white/25 bg-white/[0.04] text-zinc-300"
+                  }`}
+                >
+                  {roleLabel}
+                </span>
+              )}
+            </div>
 
             {/* Equal-width action buttons — full-width within the avatar column
                   so EDIT PHOTO and ADMIN line up identically regardless of label
@@ -258,7 +262,7 @@ export function ProfileModal({
                   id="pm-lc"
                   value={lcUsername}
                   onChange={setLcUsername}
-                  placeholder="your_lc_handle"
+                  placeholder="lc_handle"
                 />
               </div>
             )}

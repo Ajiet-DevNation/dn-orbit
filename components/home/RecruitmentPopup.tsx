@@ -84,6 +84,10 @@ export function RecruitmentPopup() {
 
   useEffect(() => {
     if (wasSeen()) return;
+    // A shared event link (/?event=<id>, /ctf) opens that event's detail; the
+    // popup would land on top of what the visitor came for. Not marked seen, so
+    // it still shows on their next visit to the page.
+    if (new URLSearchParams(window.location.search).has("event")) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stop = onBootSplashDone(() => {
       timer = setTimeout(() => {
@@ -205,7 +209,7 @@ export function RecruitmentPopup() {
         <div className="relative border-[3px] border-[#8b5cf6] bg-[#0b0714] shadow-[0_0_22px_rgba(139,92,246,0.6),inset_0_0_26px_rgba(139,92,246,0.16)]">
           <FrameBrackets />
 
-          <div className="flex items-center justify-between gap-4 border-b-[3px] border-[#8b5cf6] bg-[linear-gradient(90deg,rgba(139,92,246,0.14),rgba(139,92,246,0.04))] py-3 pr-4 pl-5 md:pl-6">
+          <div className="flex items-center justify-between gap-4 border-b-[3px] border-[#8b5cf6] bg-[linear-gradient(90deg,rgba(139,92,246,0.14),rgba(139,92,246,0.04))] py-3 short:py-1.5 pr-4 pl-5 md:pl-6">
             <h2
               id={titleId}
               className="retro flex min-w-0 items-center gap-4 text-[10px] md:text-sm"
@@ -216,8 +220,10 @@ export function RecruitmentPopup() {
                 <span className="size-2.5 bg-brand" />
               </span>
               <span className="truncate">
-                <span className="text-white">DEVNATION</span>
-                <span className="text-brand-light">{" // RECRUITMENT"}</span>
+                <span className="hidden text-white sm:inline">
+                  DEVNATION{" // "}
+                </span>
+                <span className="text-brand-light">RECRUITMENT</span>
               </span>
             </h2>
             <button
@@ -234,14 +240,19 @@ export function RecruitmentPopup() {
             {/* Scroll area = the visible viewport minus the frame chrome (title
                 bar, paddings ≈ 9rem), so the close button stays on screen even
                 on a landscape phone; dvh tracks the iOS toolbar. */}
-            <div className="relative max-h-[calc(100dvh_-_9rem)] overflow-y-auto border-2 border-[#8b5cf6]/30 bg-[radial-gradient(ellipse_at_78%_50%,rgba(139,92,246,0.2),transparent_60%)] px-5 py-6 md:px-9 md:py-8">
-              <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-[1.15fr_1fr] md:gap-8">
-                <div className="order-2 flex flex-col gap-6 md:order-1">
-                  <h3 data-reveal className="retro leading-tight">
-                    <span className="block text-2xl text-white sm:text-3xl md:text-4xl">
+            <div className="relative max-h-[calc(100dvh_-_9rem)] overflow-y-auto border-2 border-[#8b5cf6]/30 bg-[radial-gradient(ellipse_at_78%_50%,rgba(139,92,246,0.2),transparent_60%)] px-5 py-6 md:px-9 md:py-8 short:py-3">
+              {/* Sideways phones: text and buttons on the left, Pluton small on
+                  the right, and no feature tiles, so it all fits unscrolled. */}
+              <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-[1.15fr_1fr] md:gap-8 short:grid-cols-[1fr_auto]">
+                <div className="order-2 flex flex-col gap-6 md:order-1 short:order-1 short:gap-3">
+                  <h3
+                    data-reveal
+                    className="retro leading-tight short:flex short:gap-3"
+                  >
+                    <span className="block text-2xl text-white sm:text-3xl md:text-4xl short:text-xl">
                       WE ARE
                     </span>
-                    <span className="mt-2 block text-3xl text-brand-light [text-shadow:0_0_18px_rgba(139,92,246,0.5)] sm:text-4xl md:text-5xl">
+                    <span className="mt-2 block text-3xl text-brand-light [text-shadow:0_0_18px_rgba(139,92,246,0.5)] sm:text-4xl md:text-5xl short:mt-0 short:text-xl">
                       HIRING!
                     </span>
                   </h3>
@@ -253,7 +264,10 @@ export function RecruitmentPopup() {
                     and create things that matter.
                   </p>
 
-                  <ul data-reveal className="grid grid-cols-3 gap-2.5">
+                  <ul
+                    data-reveal
+                    className="grid grid-cols-3 gap-2.5 short:hidden"
+                  >
                     {FEATURES.map((f) => (
                       <li
                         key={f.label}
@@ -275,7 +289,12 @@ export function RecruitmentPopup() {
                     ))}
                   </ul>
 
-                  <div data-reveal className="flex flex-col gap-3 sm:flex-row">
+                  {/* Pinned to the scroll area's bottom edge on phones, where the
+                      buttons used to start below the fold. */}
+                  <div
+                    data-reveal
+                    className="flex flex-col gap-3 max-md:not-short:sticky max-md:not-short:-bottom-6 max-md:not-short:-mx-5 max-md:not-short:-mb-6 max-md:not-short:border-t-2 max-md:not-short:border-[#8b5cf6]/30 max-md:not-short:bg-[#0b0714] max-md:not-short:px-5 max-md:not-short:py-4 sm:flex-row short:flex-row"
+                  >
                     <Link
                       href="/recruitments"
                       transitionTypes={["recruit-in"]}
@@ -296,11 +315,11 @@ export function RecruitmentPopup() {
 
                 <div
                   data-pop
-                  className="order-1 mx-auto w-full max-w-[220px] md:order-2 md:max-w-[380px]"
+                  className="order-1 mx-auto w-full max-w-[220px] md:order-2 md:max-w-[380px] max-md:mt-4 max-md:[@media(max-height:740px)]:max-w-[130px] short:order-2 short:mt-0 short:w-[130px] short:max-sm:hidden"
                 >
                   {/* Clip the rotated orbit layers' empty corners, which otherwise
                       poke out and give the panel a phantom scrollbar. */}
-                  <PlutonStage className="overflow-clip [overflow-clip-margin:24px]" />
+                  <PlutonStage className="overflow-clip [overflow-clip-margin:40px]" />
                 </div>
               </div>
             </div>

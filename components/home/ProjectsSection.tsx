@@ -133,7 +133,7 @@ const ProjectCard = memo(function ProjectCard({
           size container, so the chrome scales with the lens instead of
           sitting tiny in a big card. */}
       <div className="flex items-center justify-between gap-3 border-b-[6px] border-white/10 px-[clamp(1.25rem,3cqw,2rem)] py-[clamp(1rem,2.4cqw,1.5rem)]">
-        <h3 className="retro line-clamp-2 min-w-0 break-words text-[clamp(0.75rem,2.2cqw,1.25rem)] leading-snug text-white">
+        <h3 className="retro line-clamp-4 min-w-0 sm:line-clamp-2 break-words text-[clamp(0.75rem,2.2cqw,1.25rem)] leading-snug text-white">
           {project.title}
         </h3>
         <span
@@ -166,7 +166,7 @@ const ProjectCard = memo(function ProjectCard({
               className="pixelated h-full w-full object-cover select-none [-webkit-user-drag:none]"
             />
           ) : (
-            <div className="dot-grid-bg relative flex h-full w-full flex-col items-center justify-center gap-[clamp(1.75rem,4cqw,2.75rem)] p-8 @max-sm:gap-5 @max-sm:p-5">
+            <div className="dot-grid-bg relative flex h-full w-full flex-col items-center justify-center gap-[clamp(1.75rem,4cqw,2.75rem)] p-8 @max-sm:gap-4 @max-sm:p-4">
               {/* Oversized monogram watermark for depth behind the tile. */}
               <span
                 aria-hidden
@@ -177,24 +177,34 @@ const ProjectCard = memo(function ProjectCard({
 
               {/* Cartridge tile: status-colored pixel border + monogram. */}
               <div
-                className="relative z-10 flex size-[clamp(7rem,17cqw,10.5rem)] items-center justify-center border-4 bg-[#0a0a0a] @max-sm:size-24"
+                className="relative z-10 flex size-[clamp(7rem,17cqw,10.5rem)] items-center justify-center border-4 bg-[#0a0a0a] shrink-0 @max-sm:size-18"
                 style={{ borderColor: color, boxShadow: `0 0 24px ${color}22` }}
               >
-                <span className="retro text-[clamp(2.25rem,6cqw,3.75rem)] text-white select-none @max-sm:text-3xl">
+                <span className="retro text-[clamp(2.25rem,6cqw,3.75rem)] text-white select-none @max-sm:text-2xl">
                   {monogram}
                 </span>
               </div>
 
               {/* Tech stack chips — the glanceable substance that fills the card. */}
               {project.techStack.length > 0 && (
-                <div className="z-10 flex max-w-[85%] flex-wrap justify-center gap-[clamp(0.75rem,1.6cqw,1rem)] [&>span]:px-[clamp(0.625rem,1.4cqw,0.9rem)] [&>span]:py-[clamp(0.375rem,0.9cqw,0.6rem)] [&>span]:text-[clamp(9px,1.4cqw,12px)] @max-sm:gap-2">
+                <div className="z-10 flex max-w-[85%] flex-wrap justify-center gap-[clamp(0.75rem,1.6cqw,1rem)] [&>span]:px-[clamp(0.625rem,1.4cqw,0.9rem)] [&>span]:py-[clamp(0.375rem,0.9cqw,0.6rem)] [&>span]:text-[clamp(9px,1.4cqw,12px)] @max-sm:max-w-full @max-sm:gap-2 @max-sm:[&>span:nth-child(n+5):not(:last-child)]:hidden">
                   {project.techStack.map((tech) => (
                     <TechChip key={tech} name={tech} />
                   ))}
+                  {/* A phone card fits four chips; the detail view lists all. */}
+                  <span
+                    className={cn(
+                      "retro hidden items-center border-2 border-white/15 bg-[#0a0a0a] text-white/70",
+                      project.techStack.length > 4 && "@max-sm:inline-flex",
+                    )}
+                  >
+                    +{project.techStack.length - 4}
+                  </span>
                 </div>
               )}
 
-              <FaGithub className="z-10 size-[clamp(1.25rem,3cqw,1.75rem)] text-white/20" />
+              {/* Decoration; phone cards need the height for the chips. */}
+              <FaGithub className="z-10 size-[clamp(1.25rem,3cqw,1.75rem)] shrink-0 text-white/20 @max-sm:hidden" />
             </div>
           )}
         </div>

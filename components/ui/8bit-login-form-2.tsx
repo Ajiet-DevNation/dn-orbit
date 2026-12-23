@@ -12,7 +12,8 @@ function LoginForm({ errorMessage }: { errorMessage?: string | null }) {
     <div className="flex flex-col gap-6">
       <Link
         href="/"
-        className="retro flex w-fit items-center gap-2 text-[9px] text-brand-light transition-colors duration-200 hover:text-white"
+        // 14px of text with a 44px tap area, like the other back links.
+        className="retro relative flex w-fit items-center gap-2 text-[9px] text-brand-light transition-colors duration-200 before:absolute before:-inset-x-2 before:-inset-y-[15px] before:content-[''] hover:text-white"
       >
         <PixelArrow dir="left" /> BACK TO ORBIT
       </Link>

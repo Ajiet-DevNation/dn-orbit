@@ -41,7 +41,7 @@ export function RadioLock({ chart }: { chart: [string, string][] }) {
                 setSpeed(s);
                 if (audio.current) audio.current.playbackRate = s;
               }}
-              className={`retro border-2 px-3 py-2 text-[9px] transition-colors hover:border-brand ${speed === s ? "border-brand text-brand-light" : "border-white/15 text-white/70"}`}
+              className={`retro border-2 px-3 py-2 max-sm:min-h-11 max-sm:min-w-11 text-[9px] transition-colors hover:border-brand ${speed === s ? "border-brand text-brand-light" : "border-white/15 text-white/70"}`}
             >
               {s}×
             </button>

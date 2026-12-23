@@ -49,10 +49,10 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 const btn =
-  "retro border-2 px-3 py-1.5 text-[8px] transition-colors disabled:opacity-50";
+  "retro border-2 px-3 py-1.5 text-[8px] transition-colors disabled:opacity-50 max-md:min-h-11 max-md:flex-1";
 
 const chip =
-  "retro border-2 border-white/10 px-2.5 py-1.5 text-[8px] tracking-widest";
+  "retro inline-flex items-center border-2 border-white/10 px-2.5 py-1.5 text-[8px] tracking-widest max-md:min-h-11";
 
 const profileChip = `${chip} text-brand-light transition-colors hover:border-brand hover:bg-brand/10`;
 
@@ -176,7 +176,7 @@ export function ApplicationsQueue({
             className={`retro border-2 px-4 py-2 text-[9px] tracking-widest transition-colors ${
               filter === f.key
                 ? "border-brand bg-brand/[0.08] text-brand-light"
-                : "border-white/10 text-zinc-500 hover:border-brand/30 hover:text-brand-light"
+                : "border-white/10 text-zinc-400 hover:border-brand/30 hover:text-brand-light"
             }`}
           >
             {f.label} [{count(f.key)}]
@@ -185,13 +185,13 @@ export function ApplicationsQueue({
       </div>
 
       {shown.length === 0 ? (
-        <div className="retro border-2 border-white/10 px-5 py-10 text-center text-[9px] text-zinc-600">
+        <div className="retro border-2 border-white/10 px-5 py-10 text-center text-[9px] text-zinc-400">
           {applications.length === 0
             ? "NO APPLICATIONS YET"
             : "NOTHING IN THIS FILTER"}
         </div>
       ) : (
-        <ul className="grid gap-4 xl:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {shown.map((a) => {
             const open = expanded.has(a.id);
             return (
@@ -204,14 +204,14 @@ export function ApplicationsQueue({
               >
                 <header className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-2">
-                    <h2 className="retro truncate text-sm text-white">
+                    <h2 className="retro wrap-anywhere text-sm leading-relaxed text-white">
                       {a.name}
                     </h2>
-                    <p className="retro text-[8px] tracking-widest text-zinc-500">
+                    <p className="retro text-[8px] tracking-widest text-zinc-400">
                       {a.usn} · {a.branch} · YEAR {a.year}
                     </p>
                   </div>
-                  <div className="flex flex-col items-end gap-2">
+                  <div className="flex items-center gap-3 md:flex-col md:items-end md:gap-2">
                     <span
                       className={cn(
                         "retro border-2 px-2 py-1 text-[8px] tracking-widest",
@@ -221,7 +221,7 @@ export function ApplicationsQueue({
                       {STATUS_TEXT[a.status] ?? a.status}
                     </span>
                     {/* Plain ISO date: identical on server and client. */}
-                    <span className="text-[10px] text-zinc-600">
+                    <span className="text-[10px] text-zinc-400">
                       {a.createdAt.slice(0, 10)}
                     </span>
                   </div>
@@ -273,7 +273,7 @@ export function ApplicationsQueue({
                     type="button"
                     aria-expanded={open}
                     onClick={() => toggleAbout(a.id)}
-                    className="retro mt-2 inline-flex items-center gap-2 text-[8px] tracking-widest text-zinc-500 hover:text-brand-light"
+                    className="retro mt-2 inline-flex items-center gap-2 text-[8px] max-md:min-h-11 tracking-widest text-zinc-400 hover:text-brand-light"
                   >
                     {open ? "LESS" : "MORE"}
                     <PixelArrow dir={open ? "up" : "down"} />

@@ -136,7 +136,7 @@ export default async function LockPage({
     >
       {/* Phone: briefing, puzzle, answer. Laptop: the puzzle on the left,
           briefing and answer on the right. */}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr] lg:items-start">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr] lg:items-start">
         <Panel label="BRIEFING" className="lg:col-start-2 lg:row-start-1">
           <VaultLine>{story.vault}</VaultLine>
           {story.story.map((p) => (
@@ -195,7 +195,7 @@ function BoardingPass({ team, code }: { team: string; code: string }) {
         <span className={label}>VAULT SPACE LINES · BOARDING PASS</span>
         <span className="retro text-sm text-black">GROUND → VAULT STATION</span>
       </div>
-      <div className={row}>
+      <div className={`${row} col-span-2 sm:col-span-1`}>
         <span className={label}>CREW</span>
         <span className={`${value} break-words`}>{team}</span>
       </div>

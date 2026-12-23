@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { FormBuilder } from "@/app/admin/events/_form/FormBuilder";
 import { Button } from "@/components/ui/8bit-button";
-import { Input } from "@/components/ui/8bit-input";
+import { FIELD_ERROR, Input } from "@/components/ui/8bit-input";
 import { Label } from "@/components/ui/8bit-label";
 import {
   Select,
@@ -19,6 +19,8 @@ import { toast } from "@/components/ui/8bit-toast";
 import { ImageCropUpload } from "@/components/ui/ImageCropUpload";
 import { PixelCheckbox } from "@/components/ui/PixelCheckbox";
 import { PixelModal } from "@/components/ui/PixelModal";
+import { eventDraftErrors } from "@/lib/event-draft";
+import { focusFirstError } from "@/lib/focus-error";
 import {
   AUDIENCE_OPTIONS,
   EVENT_TYPES,
@@ -58,6 +60,17 @@ export function EventModal({ open, onOpenChange, isAdmin }: EventModalProps) {
   const [schema, setSchema] = useState<FormFieldDef[]>([]);
   const [publishNow, setPublishNow] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Worked out from the form instead of stored, so a message goes away as soon
+  // as its field is fixed. Quiet until the first refused save.
+  const [tried, setTried] = useState(false);
+  const draftErrors = eventDraftErrors({
+    title,
+    eventDate,
+    registrationDeadline,
+    capacity,
+    schema,
+  });
+  const errors = tried ? draftErrors : {};
 
   function reset() {
     setTitle("");
@@ -71,33 +84,14 @@ export function EventModal({ open, onOpenChange, isAdmin }: EventModalProps) {
     setRegistrationDeadline("");
     setSchema([]);
     setPublishNow(false);
+    setTried(false);
   }
 
   async function handleCreate() {
-    if (!title.trim() || !eventDate) {
-      toast.error("Title and date are required");
-      return;
-    }
-    // Every builder question needs a label; an "Untitled question" left in the
-    // schema produces a confusing registration field, so block on it early.
-    const blankLabel = schema.find((f) => !f.label.trim());
-    if (blankLabel) {
-      toast.error("Every custom question needs a label");
-      return;
-    }
-    if (
-      capacity &&
-      (!Number.isInteger(Number(capacity)) || Number(capacity) < 1)
-    ) {
-      toast.error("Capacity must be a whole number ≥ 1");
-      return;
-    }
-    if (
-      registrationDeadline &&
-      eventDate &&
-      new Date(registrationDeadline) > new Date(eventDate)
-    ) {
-      toast.error("Registration deadline can't be after the event");
+    if (Object.keys(draftErrors).length > 0) {
+      setTried(true);
+      toast.error("Please fix the highlighted fields");
+      focusFirstError();
       return;
     }
 
@@ -174,7 +168,7 @@ export function EventModal({ open, onOpenChange, isAdmin }: EventModalProps) {
         {/* ── 01 · DETAILS ── */}
         <SectionHeading>01 · DETAILS</SectionHeading>
 
-        <div className="grid gap-2">
+        <div data-invalid={!!errors.title} className="grid content-start gap-2">
           <Label htmlFor="ev-title">
             TITLE <span className="text-brand-light">*</span>
           </Label>
@@ -183,13 +177,15 @@ export function EventModal({ open, onOpenChange, isAdmin }: EventModalProps) {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Hackathon 2026"
+            aria-invalid={!!errors.title}
           />
+          {errors.title && <p className={FIELD_ERROR}>{errors.title}</p>}
         </div>
 
         {/* [&>div]:min-w-0 lets each cell shrink to its track so the native
               datetime/number inputs (which have a wide intrinsic min-width)
               clip instead of overflowing the modal. */}
-        <div className="grid grid-cols-2 gap-5 [&>div]:min-w-0">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 [&>div]:min-w-0">
           <div className="grid gap-2">
             <Label htmlFor="ev-type">TYPE</Label>
             <Select value={eventType} onValueChange={setEventType}>
@@ -205,7 +201,10 @@ export function EventModal({ open, onOpenChange, isAdmin }: EventModalProps) {
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-2">
+          <div
+            data-invalid={!!errors.eventDate}
+            className="grid content-start gap-2"
+          >
             <Label htmlFor="ev-date">
               DATE &amp; TIME <span className="text-brand-light">*</span>
             </Label>
@@ -216,7 +215,11 @@ export function EventModal({ open, onOpenChange, isAdmin }: EventModalProps) {
               onChange={(e) => setEventDate(e.target.value)}
               className="text-[10px]"
               style={{ colorScheme: "dark" }}
+              aria-invalid={!!errors.eventDate}
             />
+            {errors.eventDate && (
+              <p className={FIELD_ERROR}>{errors.eventDate}</p>
+            )}
           </div>
         </div>
 
@@ -260,7 +263,10 @@ export function EventModal({ open, onOpenChange, isAdmin }: EventModalProps) {
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-2">
+          <div
+            data-invalid={!!errors.capacity}
+            className="grid content-start gap-2"
+          >
             <Label htmlFor="ev-cap">CAPACITY (INF IF BLANK)</Label>
             <Input
               id="ev-cap"
@@ -269,9 +275,16 @@ export function EventModal({ open, onOpenChange, isAdmin }: EventModalProps) {
               value={capacity}
               onChange={(e) => setCapacity(e.target.value)}
               placeholder="Unlimited"
+              aria-invalid={!!errors.capacity}
             />
+            {errors.capacity && (
+              <p className={FIELD_ERROR}>{errors.capacity}</p>
+            )}
           </div>
-          <div className="grid gap-2">
+          <div
+            data-invalid={!!errors.registrationDeadline}
+            className="grid content-start gap-2"
+          >
             <Label htmlFor="ev-deadline">REG. DEADLINE</Label>
             <Input
               id="ev-deadline"
@@ -280,7 +293,11 @@ export function EventModal({ open, onOpenChange, isAdmin }: EventModalProps) {
               onChange={(e) => setRegistrationDeadline(e.target.value)}
               className="text-[10px]"
               style={{ colorScheme: "dark" }}
+              aria-invalid={!!errors.registrationDeadline}
             />
+            {errors.registrationDeadline && (
+              <p className={FIELD_ERROR}>{errors.registrationDeadline}</p>
+            )}
           </div>
         </div>
 
@@ -303,6 +320,7 @@ export function EventModal({ open, onOpenChange, isAdmin }: EventModalProps) {
           value={schema}
           onChange={setSchema}
           audience={audience as EventAudience}
+          showErrors={tried}
         />
 
         {/* ── 05 · DEPLOYMENT ── */}

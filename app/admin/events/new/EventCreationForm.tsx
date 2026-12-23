@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { PixelPanel } from "@/components/admin/PixelPanel";
 import { Button } from "@/components/ui/8bit-button";
-import { Input } from "@/components/ui/8bit-input";
+import { FIELD_ERROR, Input } from "@/components/ui/8bit-input";
 import { Label } from "@/components/ui/8bit-label";
 import {
   Select,
@@ -16,6 +16,8 @@ import {
 import { Textarea } from "@/components/ui/8bit-textarea";
 import { toast } from "@/components/ui/8bit-toast";
 import { ImageCropUpload } from "@/components/ui/ImageCropUpload";
+import { eventDraftErrors } from "@/lib/event-draft";
+import { focusFirstError } from "@/lib/focus-error";
 import {
   AUDIENCE_OPTIONS,
   type EventAudience,
@@ -66,23 +68,20 @@ export default function EventCreationForm({
     initial?.formSchema ?? [],
   );
   const isEdit = !!eventId;
+  // Worked out from the form instead of stored, so a message goes away as soon
+  // as its field is fixed. Quiet until the first refused save.
+  const [tried, setTried] = useState(false);
+  const errors = tried ? eventDraftErrors({ ...f, schema }) : {};
 
   const set = (k: keyof EventFormState, v: string) =>
     setF((prev) => ({ ...prev, [k]: v }));
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!f.title || !f.eventDate) {
-      toast.error("Title and date are required");
-      return;
-    }
-    if (schema.some((q) => !q.label.trim())) {
-      toast.error("Every custom question needs a label");
-      return;
-    }
-    // Zone-less strings of one fixed format compare correctly as text.
-    if (f.registrationDeadline && f.registrationDeadline > f.eventDate) {
-      toast.error("Registration deadline can't be after the event");
+    if (Object.keys(eventDraftErrors({ ...f, schema })).length > 0) {
+      setTried(true);
+      toast.error("Please fix the highlighted fields");
+      focusFirstError();
       return;
     }
     startTransition(async () => {
@@ -125,10 +124,17 @@ export default function EventCreationForm({
   };
 
   return (
-    <form onSubmit={submit} className="flex max-w-6xl flex-col gap-8">
+    <form
+      onSubmit={submit}
+      noValidate
+      className="flex max-w-6xl flex-col gap-8"
+    >
       <PixelPanel title="01 · DETAILS">
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 [&>div]:min-w-0">
-          <div className="grid gap-2">
+          <div
+            data-invalid={!!errors.title}
+            className="grid scroll-mt-28 content-start gap-2"
+          >
             <Label htmlFor="ecf-title">
               EVENT TITLE <span className="text-brand-light">*</span>
             </Label>
@@ -136,9 +142,11 @@ export default function EventCreationForm({
               id="ecf-title"
               value={f.title}
               placeholder="Enter title…"
+              aria-invalid={!!errors.title}
               onChange={(e) => set("title", e.target.value)}
               disabled={isPending}
             />
+            {errors.title && <p className={FIELD_ERROR}>{errors.title}</p>}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="ecf-type">TYPE</Label>
@@ -161,7 +169,10 @@ export default function EventCreationForm({
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-2">
+          <div
+            data-invalid={!!errors.eventDate}
+            className="grid scroll-mt-28 content-start gap-2"
+          >
             <Label htmlFor="ecf-date">
               DATE &amp; TIME <span className="text-brand-light">*</span>
             </Label>
@@ -170,9 +181,13 @@ export default function EventCreationForm({
               type="datetime-local"
               style={{ colorScheme: "dark" }}
               value={f.eventDate}
+              aria-invalid={!!errors.eventDate}
               onChange={(e) => set("eventDate", e.target.value)}
               disabled={isPending}
             />
+            {errors.eventDate && (
+              <p className={FIELD_ERROR}>{errors.eventDate}</p>
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="ecf-location">LOCATION</Label>
@@ -219,7 +234,10 @@ export default function EventCreationForm({
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-2">
+          <div
+            data-invalid={!!errors.capacity}
+            className="grid scroll-mt-28 content-start gap-2"
+          >
             <Label htmlFor="ecf-capacity">CAPACITY (INF IF BLANK)</Label>
             <Input
               id="ecf-capacity"
@@ -227,20 +245,31 @@ export default function EventCreationForm({
               min={1}
               value={f.capacity}
               placeholder="Unlimited"
+              aria-invalid={!!errors.capacity}
               onChange={(e) => set("capacity", e.target.value)}
               disabled={isPending}
             />
+            {errors.capacity && (
+              <p className={FIELD_ERROR}>{errors.capacity}</p>
+            )}
           </div>
-          <div className="grid gap-2">
+          <div
+            data-invalid={!!errors.registrationDeadline}
+            className="grid scroll-mt-28 content-start gap-2"
+          >
             <Label htmlFor="ecf-deadline">REG. DEADLINE</Label>
             <Input
               id="ecf-deadline"
               type="datetime-local"
               style={{ colorScheme: "dark" }}
               value={f.registrationDeadline}
+              aria-invalid={!!errors.registrationDeadline}
               onChange={(e) => set("registrationDeadline", e.target.value)}
               disabled={isPending}
             />
+            {errors.registrationDeadline && (
+              <p className={FIELD_ERROR}>{errors.registrationDeadline}</p>
+            )}
           </div>
         </div>
       </PixelPanel>
@@ -260,6 +289,7 @@ export default function EventCreationForm({
           value={schema}
           onChange={setSchema}
           audience={f.audience as EventAudience}
+          showErrors={tried}
         />
       </PixelPanel>
 

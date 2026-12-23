@@ -141,7 +141,7 @@ export default function OnboardingPage() {
   const [lcUsername, setLcUsername] = useState("");
   const [bio, setBio] = useState("");
 
-  const githubUsername = session?.user?.name ?? "";
+  const githubUsername = session?.user?.githubUsername ?? "";
   const isFaculty = session?.user?.role === "faculty";
   const yearNum = year ? Number(year) : null;
 
@@ -367,7 +367,7 @@ export default function OnboardingPage() {
                       id="lc_username"
                       value={lcUsername}
                       onChange={setLcUsername}
-                      placeholder="YOUR_LC_HANDLE"
+                      placeholder="LC_HANDLE"
                       invalid={!!fieldErrors.lcUsername}
                     />
                     {fieldErrors.lcUsername && (
@@ -395,7 +395,9 @@ export default function OnboardingPage() {
                 <div className="grid gap-3">
                   <Label htmlFor="github">
                     GITHUB USERNAME{" "}
-                    <span className="text-muted-foreground">(AUTO-FILLED)</span>
+                    <span className="whitespace-nowrap text-muted-foreground">
+                      (AUTO-FILLED)
+                    </span>
                   </Label>
                   <Input id="github" value={githubUsername} readOnly disabled />
                 </div>

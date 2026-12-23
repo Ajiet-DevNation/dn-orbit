@@ -201,7 +201,7 @@ export function HubClient({
               type="button"
               aria-pressed={tab === t}
               onClick={() => setTab(t)}
-              className={`retro border-2 px-2 py-1 text-[8px] tracking-widest transition-colors ${tab === t ? "border-brand bg-brand/10 text-brand-light" : "border-white/15 text-muted-foreground hover:text-white"}`}
+              className={`retro border-2 px-2 py-1 text-[8px] tracking-widest transition-colors max-sm:min-h-11 max-sm:min-w-11 ${tab === t ? "border-brand bg-brand/10 text-brand-light" : "border-white/15 text-muted-foreground hover:text-white"}`}
             >
               {t === "all"
                 ? "ALL"
@@ -244,8 +244,8 @@ export function HubClient({
                       className={`border-t border-white/10 ${r.you ? "bg-brand/[0.08] text-brand-light" : unranked ? "text-white/40" : "text-white/80"}`}
                     >
                       <td className="py-2 pr-2 tabular-nums">{shownRank}</td>
-                      <td className="max-w-[9rem] py-2 pr-2">
-                        <span className="block truncate">
+                      <td className="py-2 pr-2">
+                        <span className="block wrap-anywhere">
                           {r.name}
                           {r.you && " (you)"}
                           {tab === "all" && r.group && (

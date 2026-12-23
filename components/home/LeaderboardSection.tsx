@@ -202,7 +202,7 @@ function PodiumColumn({
     rank === 1 ? (wide ? "size-40" : "size-24") : wide ? "size-32" : "size-20";
 
   return (
-    <div className="flex w-1/3 max-w-[210px] flex-col items-center justify-end">
+    <div className="flex min-w-0 max-w-[210px] flex-1 flex-col items-center justify-end">
       {/* Avatar + crown */}
       <div
         className="relative mb-3"
@@ -245,8 +245,10 @@ function PodiumColumn({
         title={`${entry.name} · @${entry.username}`}
       >
         <p
-          className={`retro max-w-full truncate text-center text-white ${
-            wide ? "text-[17px]" : "text-[13px]"
+          className={`retro max-w-full text-center text-white ${
+            wide
+              ? "truncate text-[17px]"
+              : "line-clamp-2 wrap-anywhere text-[10px] leading-snug sm:text-[13px]"
           }`}
         >
           {entry.name}
@@ -436,10 +438,10 @@ function LeaderboardList({
                   className="flex min-w-0 flex-1 flex-col leading-tight"
                   title={`${e.name} · @${e.username}`}
                 >
-                  <span className="truncate text-sm text-white/90">
+                  <span className="wrap-break-word text-xs text-white/90 sm:truncate sm:text-sm">
                     {e.name}
                   </span>
-                  <span className="retro truncate text-[8px] tracking-wider text-muted-foreground/70">
+                  <span className="retro wrap-anywhere text-[8px] tracking-wider text-muted-foreground/70 max-sm:mt-1 sm:truncate">
                     @{e.username}
                   </span>
                 </div>
@@ -643,7 +645,7 @@ export function LeaderboardSection({
           pushed the bottom of the stage under the browser chrome. */}
       <div className="sticky top-0 flex h-svh w-full flex-col overflow-hidden px-4 sm:px-6">
         {/* Title gets its own row at the top so the podium never covers it. */}
-        <div className="shrink-0 pt-20 md:pt-28">
+        <div className="shrink-0 pt-24 md:pt-28">
           <SectionHeading text="LEADERBOARD" />
         </div>
 
@@ -654,7 +656,7 @@ export function LeaderboardSection({
         >
           {/* Podium */}
           <div
-            className="absolute left-1/2 top-1/2 flex w-full max-w-3xl items-end justify-center gap-4 sm:gap-8"
+            className="absolute left-1/2 top-1/2 flex w-full max-w-3xl items-end justify-center gap-2 sm:gap-8"
             style={{
               transform: podiumTransform,
               opacity: podiumOpacity,

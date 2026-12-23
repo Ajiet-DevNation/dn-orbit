@@ -200,8 +200,14 @@ export default async function QualifierHub({
           label={`THE LOCKS · ${locks.reduce((s, l) => s + l.points, 0)} PTS`}
         >
           {locks.map((l) => (
-            <p key={l.n} className="retro text-[10px] text-white/80">
-              {String(l.n).padStart(2, "0")} · {l.title} · {l.points} PTS
+            <p
+              key={l.n}
+              className="retro flex justify-between gap-4 text-[10px] leading-relaxed text-white/80"
+            >
+              <span>
+                {String(l.n).padStart(2, "0")} · {l.title}
+              </span>
+              <span className="shrink-0 whitespace-nowrap">{l.points} PTS</span>
             </p>
           ))}
           <VaultLine>
@@ -239,7 +245,7 @@ export default async function QualifierHub({
           {board.announced && (
             <Link
               href="/ctf/shortlisted"
-              className="retro flex w-fit items-center gap-2 text-[9px] text-brand-light transition-colors hover:text-white"
+              className="retro relative flex w-fit items-center gap-2 text-[9px] text-brand-light transition-colors before:absolute before:-inset-x-2 before:-inset-y-[15px] before:content-[''] hover:text-white"
             >
               SEE THE LAUNCH LIST <PixelArrow dir="right" />
             </Link>

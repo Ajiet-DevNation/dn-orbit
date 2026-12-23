@@ -135,7 +135,9 @@ function EventCard({ data }: { data: EventCardData }) {
               {data.title}
             </h3>
 
-            <p className="retro truncate text-[9px] text-muted-foreground">
+            {/* Two lines reserved for the same reason; phones show one card
+                per row, so there the venue may take a third. */}
+            <p className="retro min-h-[2lh] text-[9px] leading-relaxed text-muted-foreground sm:line-clamp-2">
               {[data.dateLabel, data.timeLabel, data.location]
                 .filter(Boolean)
                 .join(" · ")}
@@ -525,7 +527,7 @@ export function EventsSection({ events }: { events: EventCardData[] }) {
               {totalPages > 1 && (
                 <nav
                   aria-label="Events pagination"
-                  className="mt-14 flex flex-wrap items-center justify-center gap-x-4 gap-y-5"
+                  className="mt-14 flex flex-wrap items-center justify-center gap-x-4 gap-y-6"
                 >
                   <PageButton
                     onClick={() => goToPage(currentPage - 1)}
@@ -535,27 +537,30 @@ export function EventsSection({ events }: { events: EventCardData[] }) {
                     ‹ PREV
                   </PageButton>
 
-                  {pageItems(currentPage, totalPages).map((item, i) =>
-                    item === "…" ? (
-                      <span
-                        // biome-ignore lint/suspicious/noArrayIndexKey: ellipsis slots have no id of their own
-                        key={`gap-${i}`}
-                        aria-hidden="true"
-                        className="retro px-1 text-[9px] text-muted-foreground"
-                      >
-                        …
-                      </span>
-                    ) : (
-                      <PageButton
-                        key={item}
-                        active={item === currentPage}
-                        onClick={() => goToPage(item)}
-                        ariaLabel={`Go to page ${item}`}
-                      >
-                        {item}
-                      </PageButton>
-                    ),
-                  )}
+                  {/* Phones: the numbers get their own row above PREV / NEXT. */}
+                  <div className="order-first flex basis-full flex-wrap items-center justify-center gap-x-4 gap-y-5 sm:contents">
+                    {pageItems(currentPage, totalPages).map((item, i) =>
+                      item === "…" ? (
+                        <span
+                          // biome-ignore lint/suspicious/noArrayIndexKey: ellipsis slots have no id of their own
+                          key={`gap-${i}`}
+                          aria-hidden="true"
+                          className="retro px-1 text-[9px] text-muted-foreground"
+                        >
+                          …
+                        </span>
+                      ) : (
+                        <PageButton
+                          key={item}
+                          active={item === currentPage}
+                          onClick={() => goToPage(item)}
+                          ariaLabel={`Go to page ${item}`}
+                        >
+                          {item}
+                        </PageButton>
+                      ),
+                    )}
+                  </div>
 
                   <PageButton
                     onClick={() => goToPage(currentPage + 1)}

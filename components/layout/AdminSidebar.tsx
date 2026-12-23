@@ -62,15 +62,19 @@ export function AdminSidebar({ userName }: { userName: string | null }) {
 
   return (
     <>
-      {/* Mobile hamburger */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Open admin menu"
-        className="retro fixed left-3 top-3 z-50 flex items-center gap-2 border-2 border-brand/40 bg-black px-3 py-2 text-[9px] text-brand-light md:hidden"
-      >
-        <Menu className="h-4 w-4" /> MENU
-      </button>
+      {/* Mobile top bar. A solid strip, not a floating button: the button alone
+          sat on top of whatever scrolled under it. Its 56px is the layout's
+          pt-14; below the drawer and its backdrop (z-50). */}
+      <div className="fixed inset-x-0 top-0 z-40 flex h-14 items-center border-b-2 border-white/10 bg-black px-3 md:hidden">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Open admin menu"
+          className="retro flex h-11 items-center gap-2 border-2 border-brand/40 px-3 text-[9px] text-brand-light"
+        >
+          <Menu className="h-4 w-4" /> MENU
+        </button>
+      </div>
 
       {/* Backdrop (mobile, when open) */}
       {open && (
@@ -89,14 +93,14 @@ export function AdminSidebar({ userName }: { userName: string | null }) {
         className={cn(
           // inset-y-0 sizes it to the visible viewport; h-screen (100vh) pushed
           // the footer under the iOS toolbar. iOS drawer curve, quicker out.
-          "fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r-2 border-white/10 bg-black transition-transform ease-[cubic-bezier(0.32,0.72,0,1)]",
+          "fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-y-auto border-r-2 border-white/10 bg-black transition-transform ease-[cubic-bezier(0.32,0.72,0,1)]",
           open
             ? "translate-x-0 duration-300"
             : "-translate-x-full duration-200",
-          "md:translate-x-0",
+          "md:translate-x-0 md:overflow-visible",
         )}
       >
-        <div className="flex items-center justify-between md:block">
+        <div className="flex shrink-0 items-center justify-between border-b-2 border-white/10 md:block">
           <SidebarBrand />
           <button
             type="button"
@@ -109,11 +113,13 @@ export function AdminSidebar({ userName }: { userName: string | null }) {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-2 overflow-y-auto p-6">
+        {/* On phones the whole drawer scrolls, footer included: a pinned footer
+            hid the last three links on short screens. */}
+        <nav className="flex-1 shrink-0 space-y-1.5 px-6 py-4 md:shrink md:space-y-2 md:overflow-y-auto md:py-6">
           <Button
             asChild
             size="sm"
-            className="mb-6 w-full text-[9px] !bg-brand hover:!bg-brand-light !text-black"
+            className="mb-4 w-full text-[9px] md:mb-6 !bg-brand hover:!bg-brand-light !text-black"
           >
             <Link href="/" onClick={() => setOpen(false)}>
               <Home className="h-4 w-4" /> EXIT TO ORBIT
@@ -130,7 +136,7 @@ export function AdminSidebar({ userName }: { userName: string | null }) {
                   "retro group flex items-center gap-4 border-2 px-4 py-3 text-[9px] tracking-widest transition-colors",
                   active
                     ? "border-brand/40 bg-brand/[0.08] text-brand-light"
-                    : "border-white/10 text-zinc-500 hover:border-brand/30 hover:bg-brand/[0.06] hover:text-brand-light",
+                    : "border-white/10 text-zinc-400 hover:border-brand/30 hover:bg-brand/[0.06] hover:text-brand-light",
                 )}
               >
                 <item.icon className="h-4 w-4 opacity-40 transition-[color,opacity] group-hover:text-brand-light group-hover:opacity-100" />
@@ -140,10 +146,10 @@ export function AdminSidebar({ userName }: { userName: string | null }) {
           })}
         </nav>
 
-        <div className="space-y-4 border-t-2 border-white/10 p-6">
+        <div className="shrink-0 space-y-4 border-t-2 border-white/10 p-6">
           <div className="border-2 border-white/10 bg-white/[0.02] px-4 py-3">
             <div className="mb-2 flex items-center justify-between">
-              <span className="retro text-[7px] tracking-[0.2em] text-zinc-600">
+              <span className="retro text-[7px] tracking-[0.2em] text-zinc-400">
                 ADM_SESSION
               </span>
               <div className="h-1 w-1 animate-pulse bg-brand" />

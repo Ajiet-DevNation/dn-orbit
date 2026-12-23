@@ -133,7 +133,7 @@ export function AllowlistManager({
       key: "github",
       header: "GITHUB",
       render: (e) => (
-        <span className="retro text-[11px] text-white">
+        <span className="retro block min-w-[8rem] text-[11px] wrap-anywhere text-white">
           {e.githubUsername ?? "—"}
         </span>
       ),
@@ -142,7 +142,9 @@ export function AllowlistManager({
       key: "email",
       header: "EMAIL",
       render: (e) => (
-        <span className="text-[11px] text-zinc-500">{e.email ?? "—"}</span>
+        <span className="block min-w-[9rem] text-[11px] wrap-anywhere text-zinc-400">
+          {e.email ?? "—"}
+        </span>
       ),
     },
     {
@@ -151,7 +153,7 @@ export function AllowlistManager({
       render: (e) =>
         e.holder ? (
           <span
-            className={`text-[11px] ${holderMismatch(e) ? "text-red-400" : "text-zinc-400"}`}
+            className={`block min-w-[7rem] text-[11px] wrap-anywhere ${holderMismatch(e) ? "text-red-400" : "text-zinc-400"}`}
             title={
               holderMismatch(e)
                 ? "Signed in with a different GitHub login than this invite names. Check it is the right person."
@@ -162,7 +164,7 @@ export function AllowlistManager({
             {e.holder.name}
           </span>
         ) : (
-          <span className="text-[11px] text-zinc-600">
+          <span className="block min-w-[7rem] text-[11px] text-zinc-400">
             {e.githubId
               ? `GitHub #${e.githubId}, not signed in`
               : "Not used yet"}
@@ -173,7 +175,7 @@ export function AllowlistManager({
       key: "joins",
       header: "JOINS AS",
       render: (e) => (
-        <span className="retro text-[9px] whitespace-nowrap text-zinc-400">
+        <span className="retro text-[9px] text-zinc-400">
           {(isRole(e.grantRole)
             ? ROLE_LABELS[e.grantRole]
             : "Pending member"
@@ -185,14 +187,14 @@ export function AllowlistManager({
       key: "note",
       header: "NOTE",
       render: (e) => (
-        <span className="text-[11px] text-zinc-500">{e.note || "—"}</span>
+        <span className="text-[11px] text-zinc-400">{e.note || "—"}</span>
       ),
     },
     {
       key: "added",
       header: "ADDED",
       render: (e) => (
-        <span className="retro text-[9px] whitespace-nowrap text-zinc-600">
+        <span className="retro text-[9px] whitespace-nowrap text-zinc-400">
           {formatStamp(e.createdAt)}
         </span>
       ),
@@ -215,10 +217,10 @@ export function AllowlistManager({
   ];
 
   return (
-    <div className="space-y-6">
+    <div id="allowlist" className="scroll-mt-20 space-y-6">
       <PixelPanel title="ALLOWLIST">
         <div className="space-y-6">
-          <p className="retro text-[9px] text-zinc-500 uppercase tracking-[0.2em] leading-relaxed max-w-2xl">
+          <p className="retro text-[9px] text-zinc-400 uppercase tracking-[0.2em] leading-relaxed max-w-2xl">
             Only GitHub accounts whose username or email appears below may sign
             in. The public can browse without an account.
           </p>
@@ -231,7 +233,7 @@ export function AllowlistManager({
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="allowlist-github-username"
-                className="retro text-[8px] text-zinc-600 uppercase tracking-widest"
+                className="retro text-[8px] text-zinc-400 uppercase tracking-widest"
               >
                 GITHUB USERNAME
               </label>
@@ -246,7 +248,7 @@ export function AllowlistManager({
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="allowlist-email"
-                className="retro text-[8px] text-zinc-600 uppercase tracking-widest"
+                className="retro text-[8px] text-zinc-400 uppercase tracking-widest"
               >
                 EMAIL (OPTIONAL)
               </label>
@@ -261,7 +263,7 @@ export function AllowlistManager({
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="allowlist-note"
-                className="retro text-[8px] text-zinc-600 uppercase tracking-widest"
+                className="retro text-[8px] text-zinc-400 uppercase tracking-widest"
               >
                 NOTE (OPTIONAL)
               </label>
@@ -298,10 +300,14 @@ export function AllowlistManager({
                 onChange={setAsFaculty}
                 aria-label="Invite as faculty"
               />
-              <span className="retro text-[8px] text-zinc-400 uppercase tracking-widest leading-relaxed">
+              <button
+                type="button"
+                onClick={() => setAsFaculty(!asFaculty)}
+                className="retro min-h-11 cursor-pointer text-left text-[8px] text-zinc-400 uppercase tracking-widest leading-relaxed hover:text-white"
+              >
                 Invite as faculty · admin access, not ranked · applies on first
                 sign-in (existing accounts: change role above)
-              </span>
+              </button>
             </div>
           )}
 

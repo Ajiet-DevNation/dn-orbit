@@ -266,10 +266,11 @@ export function PlutonStage({ className }: { className?: string }) {
         </div>
       </div>
 
-      {/* Speech bubble. */}
+      {/* Speech bubble. On phones the stage is small, so it sits higher up,
+          clear of his face; sideways phones have no room for it. */}
       <div
         ref={bubbleRef}
-        className="absolute -top-2 right-0 z-40 origin-bottom-left border-4 border-[#a78bfa] bg-[#0a0a0a] px-3 py-2 sm:right-2"
+        className="absolute -top-2 right-0 z-40 max-md:-top-9 short:hidden origin-bottom-left border-4 border-[#a78bfa] bg-[#0a0a0a] px-3 py-2 sm:right-2"
       >
         <p className="retro text-[8px] leading-relaxed text-white sm:text-[10px]">
           LET&apos;S BUILD

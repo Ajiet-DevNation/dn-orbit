@@ -36,7 +36,7 @@ export function PixelPageHeader({
             )}
             <div className="h-px flex-1 bg-white/10" />
             {code && (
-              <span className="retro shrink-0 text-[8px] tracking-widest text-zinc-600">
+              <span className="retro shrink-0 text-[8px] tracking-widest text-zinc-400">
                 {code}
               </span>
             )}

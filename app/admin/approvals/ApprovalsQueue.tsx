@@ -37,9 +37,9 @@ const btn =
 
 function Author({ name, github }: { name: string; github: string | null }) {
   return (
-    <div className="flex flex-col">
+    <div className="flex min-w-[7rem] flex-col wrap-anywhere">
       <span className="font-black text-white">{name.toUpperCase()}</span>
-      <span className="text-[9px] tracking-widest text-zinc-700">
+      <span className="text-[9px] tracking-widest text-zinc-400">
         {github ? `@${github}` : "—"}
       </span>
     </div>
@@ -133,9 +133,9 @@ export function ApprovalsQueue({
       key: "title",
       header: "PROJECT",
       render: (p) => (
-        <div className="flex max-w-[18rem] flex-col sm:max-w-[26rem]">
-          <span className="truncate font-black text-white">{p.title}</span>
-          <span className="line-clamp-1 break-all text-[9px] uppercase tracking-tighter text-zinc-600">
+        <div className="flex min-w-[9rem] max-w-[26rem] flex-col wrap-anywhere">
+          <span className="font-black text-white">{p.title}</span>
+          <span className="line-clamp-1 break-all text-[9px] uppercase tracking-tighter text-zinc-400">
             {p.description || "NO DESCRIPTION"}
           </span>
         </div>
@@ -150,7 +150,7 @@ export function ApprovalsQueue({
       key: "when",
       header: "SUBMITTED",
       render: (p) => (
-        <span className="text-[9px] text-zinc-500">
+        <span className="text-[9px] text-zinc-400">
           {formatEventDateLong(new Date(p.submittedAt))}
         </span>
       ),
@@ -168,9 +168,9 @@ export function ApprovalsQueue({
       key: "title",
       header: "EVENT",
       render: (e) => (
-        <div className="flex max-w-[18rem] flex-col sm:max-w-[26rem]">
-          <span className="truncate font-black text-white">{e.title}</span>
-          <span className="line-clamp-1 break-all text-[9px] uppercase tracking-tighter text-zinc-600">
+        <div className="flex min-w-[9rem] max-w-[26rem] flex-col wrap-anywhere">
+          <span className="font-black text-white">{e.title}</span>
+          <span className="line-clamp-1 break-all text-[9px] uppercase tracking-tighter text-zinc-400">
             {e.description || "NO DESCRIPTION"}
           </span>
         </div>
@@ -185,7 +185,7 @@ export function ApprovalsQueue({
       key: "when",
       header: "EVENT DATE",
       render: (e) => (
-        <span className="text-[9px] text-zinc-500">
+        <span className="text-[9px] text-zinc-400">
           {formatEventDateLong(new Date(e.eventDate))}
         </span>
       ),
@@ -217,7 +217,7 @@ export function ApprovalsQueue({
       className={`retro border-2 px-4 py-2 text-[9px] tracking-widest transition-colors ${
         tab === t
           ? "border-brand bg-brand/[0.08] text-brand-light"
-          : "border-white/10 text-zinc-500 hover:border-brand/30 hover:text-brand-light"
+          : "border-white/10 text-zinc-400 hover:border-brand/30 hover:text-brand-light"
       }`}
     >
       {label} [{count}]

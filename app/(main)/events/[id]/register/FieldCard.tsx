@@ -24,13 +24,14 @@ export function FieldCard({
 }) {
   return (
     <div
-      className={`flex flex-col gap-3 border-2 bg-[#0a0a0a] p-5 transition-colors duration-200 focus-within:border-brand/60 ${
+      data-invalid={!!error}
+      className={`flex scroll-mt-28 flex-col gap-3 border-2 bg-[#0a0a0a] p-5 transition-colors duration-200 focus-within:border-brand/60 ${
         error ? "border-[#ef4444]/60" : "border-white/10"
       }`}
     >
       <Label htmlFor={htmlFor}>
         {label}
-        {required && <span className="text-brand-light">*</span>}
+        {required && <span className="ml-2 text-brand-light">*</span>}
       </Label>
       {description && (
         <p className="font-mono text-xs leading-relaxed text-muted-foreground">

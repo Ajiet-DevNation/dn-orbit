@@ -62,7 +62,7 @@ export function ShortlistBoard({
                 {r.year && <YearTag year={r.year} />}
               </div>
               <p
-                className="truncate text-base font-semibold text-white"
+                className="wrap-anywhere text-base font-semibold text-white"
                 title={r.name}
               >
                 {r.name}
@@ -92,8 +92,11 @@ export function ShortlistBoard({
                 <span className="retro text-xs tabular-nums text-brand-light">
                   #{String(r.rank).padStart(2, "0")}
                 </span>
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-sm text-white" title={r.name}>
+                <span className="flex min-w-0 flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+                  <span
+                    className="max-w-full wrap-anywhere text-sm text-white"
+                    title={r.name}
+                  >
                     {r.name}
                   </span>
                   {r.year && <YearTag year={r.year} />}

@@ -73,9 +73,9 @@ export function RequestsTable({ initialRequests }: { initialRequests: Req[] }) {
       key: "name",
       header: "NAME",
       render: (r) => (
-        <div className="flex flex-col">
+        <div className="flex min-w-[10rem] flex-col wrap-anywhere">
           <span className="font-black text-white">{r.name || "—"}</span>
-          <span className="text-[9px] text-zinc-600 tracking-tighter">
+          <span className="text-[9px] text-zinc-400 tracking-tighter">
             {r.email}
           </span>
         </div>
@@ -98,7 +98,11 @@ export function RequestsTable({ initialRequests }: { initialRequests: Req[] }) {
     {
       key: "github",
       header: "GITHUB",
-      render: (r) => <span className="text-white/70">{r.githubUsername}</span>,
+      render: (r) => (
+        <span className="block min-w-[7rem] wrap-anywhere text-white/70">
+          {r.githubUsername}
+        </span>
+      ),
     },
     {
       key: "status",

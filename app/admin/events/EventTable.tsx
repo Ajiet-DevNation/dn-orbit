@@ -47,10 +47,10 @@ export function EventTable({ initialEvents }: { initialEvents: EventRow[] }) {
     });
   };
 
-  const remove = async (id: string) => {
+  const remove = async (id: string, title: string) => {
     const ok = await confirm({
       title: "DELETE EVENT",
-      message: "Delete this event? This is irreversible.",
+      message: `Delete "${title}"? Its registrations are deleted too. This can't be undone.`,
       confirmLabel: "DELETE",
     });
     if (!ok) return;
@@ -76,9 +76,9 @@ export function EventTable({ initialEvents }: { initialEvents: EventRow[] }) {
       key: "title",
       header: "EVENT",
       render: (e) => (
-        <div className="flex max-w-[18rem] flex-col sm:max-w-[26rem]">
-          <span className="truncate text-white">{e.title}</span>
-          <span className="retro truncate text-[8px] text-zinc-500">
+        <div className="flex min-w-[7.5rem] max-w-[26rem] flex-col wrap-anywhere">
+          <span className="text-white">{e.title}</span>
+          <span className="retro text-[8px] text-zinc-400">
             {e.eventType ?? "—"}
           </span>
         </div>
@@ -106,34 +106,34 @@ export function EventTable({ initialEvents }: { initialEvents: EventRow[] }) {
     {
       key: "location",
       header: "LOCATION",
-      render: (e) => <span className="text-white/70">{e.location || "—"}</span>,
-    },
-    {
-      key: "review",
-      header: "REVIEW",
       render: (e) => (
-        <span
-          className={`retro inline-block border-2 px-2 py-1 text-[8px] uppercase ${
-            e.reviewStatus === "approved"
-              ? "border-brand/30 text-brand-light"
-              : e.reviewStatus === "rejected"
-                ? "border-red-900 bg-red-900/20 text-red-500"
-                : "border-amber-500/40 text-amber-400"
-          }`}
-        >
-          {e.reviewStatus}
+        <span className="block min-w-[5rem] wrap-anywhere text-white/70">
+          {e.location || "—"}
         </span>
       ),
     },
     {
       key: "status",
-      header: "PUBLISH",
+      header: "STATUS",
       render: (e) => (
-        <span
-          className={`retro inline-block border-2 px-2 py-1 text-[8px] ${e.isPublished ? "border-brand text-brand-light" : "border-white/15 text-zinc-500"}`}
-        >
-          {e.isPublished ? "PUBLISHED" : "DRAFT"}
-        </span>
+        <div className="flex flex-wrap gap-1.5 @[52rem]:flex-col @[52rem]:items-start">
+          <span
+            className={`retro border-2 px-2 py-1 text-[8px] uppercase ${
+              e.reviewStatus === "approved"
+                ? "border-brand/30 text-brand-light"
+                : e.reviewStatus === "rejected"
+                  ? "border-red-900 bg-red-900/20 text-red-500"
+                  : "border-amber-500/40 text-amber-400"
+            }`}
+          >
+            {e.reviewStatus}
+          </span>
+          <span
+            className={`retro border-2 px-2 py-1 text-[8px] ${e.isPublished ? "border-brand text-brand-light" : "border-white/15 text-zinc-400"}`}
+          >
+            {e.isPublished ? "PUBLISHED" : "DRAFT"}
+          </span>
+        </div>
       ),
     },
     {
@@ -141,7 +141,7 @@ export function EventTable({ initialEvents }: { initialEvents: EventRow[] }) {
       header: "ACTIONS",
       align: "right",
       render: (e) => (
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 @[52rem]:@max-5xl:grid @[52rem]:@max-5xl:grid-cols-[auto_auto]">
           <button
             type="button"
             onClick={() => router.push(`/admin/events/${e.id}`)}
@@ -167,7 +167,7 @@ export function EventTable({ initialEvents }: { initialEvents: EventRow[] }) {
           <button
             type="button"
             disabled={isPending}
-            onClick={() => remove(e.id)}
+            onClick={() => remove(e.id, e.title)}
             className={`${btn} border-red-500/40 text-red-400 hover:bg-red-500/10`}
           >
             DELETE

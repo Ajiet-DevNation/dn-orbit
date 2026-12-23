@@ -84,7 +84,7 @@ export function SystemLogs({ initial }: { initial: LogEntry[] }) {
           <CommandInput
             value={query}
             onValueChange={setQuery}
-            placeholder="SEARCH · DATE, USER, ACTION…"
+            placeholder="SEARCH LOGS…"
             aria-label="Search logs"
             // 16px on phones so iOS Safari doesn't zoom into the field.
             className="text-base uppercase tracking-wider md:text-[10px]"
@@ -93,11 +93,11 @@ export function SystemLogs({ initial }: { initial: LogEntry[] }) {
       </div>
 
       {logs.length === 0 ? (
-        <p className="retro text-[9px] uppercase tracking-widest text-zinc-600">
+        <p className="retro text-[9px] uppercase tracking-widest text-zinc-400">
           NO ACTIVITY YET · ACTIONS WILL APPEAR HERE.
         </p>
       ) : filtered.length === 0 ? (
-        <p className="retro text-[9px] uppercase tracking-widest text-zinc-600">
+        <p className="retro text-[9px] uppercase tracking-widest text-zinc-400">
           NO LOGS MATCH THAT SEARCH.
         </p>
       ) : (
@@ -107,11 +107,11 @@ export function SystemLogs({ initial }: { initial: LogEntry[] }) {
               key={log.id}
               className="border-2 border-white/10 p-3 transition-colors hover:border-brand/40 hover:bg-brand/[0.04]"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="retro shrink-0 text-[8px] text-brand-light/60">
                   [{stamp(log.createdAt)}]
                 </span>
-                <span className="retro truncate text-[8px] tracking-widest text-zinc-600">
+                <span className="retro wrap-anywhere text-[8px] tracking-widest text-zinc-400">
                   {log.action}
                 </span>
               </div>

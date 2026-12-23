@@ -156,7 +156,7 @@ export default async function SettingsPage() {
                     <metric.icon
                       className={`h-4 w-4 ${metric.bad ? "text-red-400" : "text-brand-light"}`}
                     />
-                    <span className="retro text-[9px] tracking-widest text-zinc-500 uppercase">
+                    <span className="retro text-[9px] tracking-widest text-zinc-400 uppercase">
                       {metric.label}
                     </span>
                   </div>
@@ -178,14 +178,14 @@ export default async function SettingsPage() {
                   className="flex flex-wrap items-center justify-between gap-3 border-2 border-white/10 p-4"
                 >
                   <div className="min-w-0 space-y-1">
-                    <div className="retro text-[9px] tracking-widest text-zinc-400 uppercase">
-                      {e.name}
+                    <div className="retro flex flex-wrap gap-x-2 gap-y-1 text-[9px] tracking-widest text-zinc-400 uppercase">
+                      <span className="min-w-0 wrap-anywhere">{e.name}</span>
                       {!e.required && (
-                        <span className="ml-2 text-zinc-700">OPTIONAL</span>
+                        <span className="text-zinc-400">OPTIONAL</span>
                       )}
                     </div>
                     {!e.set && (
-                      <div className="text-[10px] leading-relaxed text-zinc-600">
+                      <div className="text-[10px] leading-relaxed text-zinc-400">
                         {e.impact}
                       </div>
                     )}
@@ -206,7 +206,7 @@ export default async function SettingsPage() {
                           ? "text-brand-light"
                           : e.required
                             ? "text-red-400"
-                            : "text-zinc-600"
+                            : "text-zinc-400"
                       }`}
                     >
                       {e.set ? "SET" : "NOT SET"}
@@ -233,14 +233,14 @@ export default async function SettingsPage() {
 
               {missingOptional.length > 0 && (
                 <div className="border-t-2 border-white/10 pt-4">
-                  <div className="retro mb-2 text-[8px] tracking-widest text-zinc-600 uppercase">
+                  <div className="retro mb-2 text-[8px] tracking-widest text-zinc-400 uppercase">
                     DEGRADED FEATURES
                   </div>
                   <ul className="space-y-2">
                     {missingOptional.map((e) => (
                       <li
                         key={e.name}
-                        className="text-[10px] leading-relaxed text-zinc-500"
+                        className="text-[10px] leading-relaxed text-zinc-400"
                       >
                         {e.impact}
                       </li>
@@ -250,7 +250,7 @@ export default async function SettingsPage() {
               )}
 
               <div className="flex items-center justify-between border-t-2 border-white/10 pt-4">
-                <span className="retro text-[9px] tracking-widest text-zinc-500 uppercase">
+                <span className="retro text-[9px] tracking-widest text-zinc-400 uppercase">
                   DATABASE
                 </span>
                 <span

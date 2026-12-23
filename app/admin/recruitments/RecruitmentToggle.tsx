@@ -40,7 +40,7 @@ export function RecruitmentToggle({ initialOpen }: { initialOpen: boolean }) {
     >
       <div className="space-y-2">
         <div className="retro flex items-center gap-3 text-[10px] tracking-widest">
-          <span className="text-zinc-500">RECRUITMENT</span>
+          <span className="text-zinc-400">RECRUITMENT</span>
           <span
             aria-hidden
             className={`size-2 ${open ? "animate-pulse bg-brand" : "bg-zinc-600"}`}
