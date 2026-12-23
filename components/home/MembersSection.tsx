@@ -87,8 +87,9 @@ const MemberFront = memo(function MemberFront({
         </div>
       </div>
 
-      <div className="border-t-[6px] border-white/10 px-3 py-[clamp(0.75rem,2.6cqw,1.25rem)] text-center">
-        <span className="retro block truncate text-[clamp(11px,2.7cqw,16px)] text-white">
+      {/* px-9 keeps the name clear of the corner brackets (HudCardFrame). */}
+      <div className="border-t-[6px] border-white/10 px-9 py-[clamp(0.75rem,2.6cqw,1.25rem)] text-center">
+        <span className="retro line-clamp-2 text-[clamp(10px,2.7cqw,16px)] text-white">
           {toTitleCase(member.name)}
         </span>
       </div>

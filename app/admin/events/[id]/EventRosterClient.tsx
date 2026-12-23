@@ -108,7 +108,7 @@ function TeamDecisionBadge({ team }: { team: TeamRow }) {
             ? "border-brand bg-brand/10 text-brand-light"
             : team.decision === "waitlisted"
               ? "border-[#eab308]/60 text-[#facc15]"
-              : "border-white/15 text-zinc-500"
+              : "border-white/15 text-zinc-400"
         }`}
       >
         {team.decision ? TEAM_DECISION_LABEL[team.decision] : "UNDECIDED"}
@@ -188,7 +188,7 @@ function TeamDecisionBar({
         {busy && (
           <span
             role="status"
-            className="retro self-center text-[8px] text-zinc-500"
+            className="retro self-center text-[8px] text-zinc-400"
           >
             WORKING…
           </span>
@@ -255,7 +255,7 @@ function MemberCard({
           )}
         </span>
         <span
-          className={`${badge} shrink-0 ${r.attended ? "border-brand text-brand-light" : "border-white/15 text-zinc-500"}`}
+          className={`${badge} shrink-0 ${r.attended ? "border-brand text-brand-light" : "border-white/15 text-zinc-400"}`}
         >
           {r.attended ? "PRESENT" : "ABSENT"}
         </span>
@@ -263,7 +263,7 @@ function MemberCard({
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
-            <dt className="retro pt-0.5 text-[8px] tracking-widest text-zinc-500">
+            <dt className="retro pt-0.5 text-[8px] tracking-widest text-zinc-400">
               {label.toUpperCase()}
             </dt>
             <dd className="break-words text-white/80">{value}</dd>
@@ -463,7 +463,7 @@ export default function EventRosterClient({
     leaderId?: string | null,
   ) =>
     rows.length === 0 ? (
-      <div className="retro border-2 border-white/10 px-5 py-10 text-center text-[9px] text-zinc-600">
+      <div className="retro border-2 border-white/10 px-5 py-10 text-center text-[9px] text-zinc-400">
         {empty}
       </div>
     ) : (
@@ -501,7 +501,7 @@ export default function EventRosterClient({
               type="button"
               aria-haspopup="dialog"
               onClick={() => openPopup(t.id)}
-              className="text-left text-white underline decoration-white/20 underline-offset-4 hover:decoration-brand-light"
+              className="min-w-[8rem] text-left wrap-anywhere text-white underline decoration-white/20 underline-offset-4 hover:decoration-brand-light"
             >
               {t.name}
             </button>
@@ -558,6 +558,7 @@ export default function EventRosterClient({
           key: "status",
           header: "SIZE STATUS",
           align: "right",
+          card: "field",
           render: (t) => (
             <TeamStatusBadge status={t.status} minSize={teams.minSize} />
           ),
@@ -586,7 +587,7 @@ export default function EventRosterClient({
     <div className="space-y-4">
       {teams && (
         <div className="space-y-4 pb-4">
-          <span className="retro block text-[9px] tracking-widest text-zinc-500">
+          <span className="retro block text-[9px] tracking-widest text-zinc-400">
             TEAMS: {teams.rows.length}
             {teams.maxTeams != null && ` / ${teams.maxTeams}`} · SIZE{" "}
             {teams.minSize}–{teams.maxSize}
@@ -603,7 +604,7 @@ export default function EventRosterClient({
               </span>
             )}
           </span>
-          <span className="retro block text-[9px] tracking-widest text-zinc-500">
+          <span className="retro block text-[9px] tracking-widest text-zinc-400">
             <span className="text-brand-light">
               SHORTLISTED: {decided("shortlisted")}
             </span>{" "}
@@ -624,7 +625,7 @@ export default function EventRosterClient({
               type="button"
               aria-haspopup="dialog"
               onClick={() => openPopup(NO_TEAM)}
-              className="retro flex w-full items-center justify-between border-2 border-dashed border-[#eab308]/60 px-4 py-3 text-left text-[9px] tracking-widest text-[#facc15] transition-colors hover:bg-[#eab308]/[0.06]"
+              className="retro flex w-full items-center justify-between gap-4 border-2 border-dashed border-[#eab308]/60 px-4 py-3 text-left text-[9px] tracking-widest text-[#facc15] transition-colors hover:bg-[#eab308]/[0.06]"
             >
               <span>NOT IN A TEAM</span>
               <span>{teams.withoutTeam} REGISTERED · VIEW</span>
@@ -633,7 +634,7 @@ export default function EventRosterClient({
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="retro text-[9px] tracking-widest text-zinc-500">
+        <span className="retro text-[9px] tracking-widest text-zinc-400">
           TOTAL REGISTERED: {totalRegistrations}
           {totalRegistrations > registrations.length &&
             ` · SHOWING FIRST ${registrations.length} · FULL LIST IN CSV`}
@@ -655,14 +656,14 @@ export default function EventRosterClient({
                 <CommandInput
                   value={query}
                   onValueChange={setQuery}
-                  placeholder="SEARCH · NAME, USN, EMAIL…"
+                  placeholder="NAME, USN, EMAIL…"
                   aria-label="Search registrants"
                   className="text-[10px] uppercase tracking-wider"
                 />
               </Command>
             </div>
             {query.trim() && (
-              <span className="retro px-1.5 text-[8px] tracking-widest text-zinc-600">
+              <span className="retro px-1.5 text-[8px] tracking-widest text-zinc-400">
                 {filtered.length} / {registrations.length} MATCH
               </span>
             )}

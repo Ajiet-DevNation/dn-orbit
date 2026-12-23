@@ -128,7 +128,7 @@ export function TechStackSelect({ value, onChange }: TechStackSelectProps) {
         <CommandInput
           value={query}
           onValueChange={setQuery}
-          placeholder="Search, or type any tool to add it…"
+          placeholder="Search or add…"
         />
         <CommandList className="max-h-[220px]">
           <CommandEmpty>

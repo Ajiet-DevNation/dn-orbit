@@ -251,7 +251,7 @@ export function PixelModal({
               {title && (
                 <h2
                   id={titleId}
-                  className="retro truncate text-sm tracking-wider text-white md:text-base"
+                  className="retro wrap-anywhere text-sm leading-snug tracking-wider text-white md:text-base"
                 >
                   {title}
                 </h2>

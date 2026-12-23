@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { PixelPageHeader } from "@/components/admin/PixelPageHeader";
 import { PixelStatTile } from "@/components/admin/PixelStatTile";
+import { PixelArrow } from "@/components/ui/PixelIcons";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canAccessAdmin, canManageRoles } from "@/lib/roles";
@@ -69,6 +70,15 @@ export default async function AdminMembersPage() {
       <PixelPageHeader
         title="MEMBER DIRECTORY"
         subtitle="ORBIT_USER_REGISTRY_v4.5"
+        actions={
+          // The allowlist sits below every member: thousands of px on a phone.
+          <a
+            href="#allowlist"
+            className="retro inline-flex min-h-11 items-center gap-2 border-2 border-brand/40 px-3 text-[9px] text-brand-light transition-colors hover:bg-brand/10"
+          >
+            GO TO ALLOWLIST <PixelArrow dir="down" />
+          </a>
+        }
       />
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -91,7 +101,7 @@ export default async function AdminMembersPage() {
       </div>
 
       <div className="space-y-4">
-        <div className="retro text-[9px] tracking-widest text-zinc-500 border-b-2 border-white/10 pb-2">
+        <div className="retro text-[9px] tracking-widest text-zinc-400 border-b-2 border-white/10 pb-2">
           MEMBER_NODES
         </div>
         <MemberTable

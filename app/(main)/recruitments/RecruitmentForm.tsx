@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useRef, useState, ViewTransition } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  ViewTransition,
+} from "react";
 import {
   RECRUIT_CARD_TRANSITION,
   RECRUIT_MORPH,
@@ -27,6 +33,7 @@ import { PixelFrame } from "@/components/ui/PixelFrame";
 import { PixelArrow } from "@/components/ui/PixelIcons";
 import { RollNumberInput } from "@/components/ui/roll-number-input";
 import { useSpriteSheet } from "@/hooks/useSpriteSheet";
+import { focusFirstError } from "@/lib/focus-error";
 import {
   ABOUT_MAX_WORDS,
   BRANCHES,
@@ -125,7 +132,7 @@ const FIELDS: Record<
   linkedinUrl: {
     label: "LINKEDIN",
     type: "url",
-    placeholder: "https://linkedin.com/in/you",
+    placeholder: "https://linkedin.com/in/…",
   },
   xHandle: { label: "X (TWITTER)", placeholder: "@handle" },
   about: {
@@ -235,15 +242,6 @@ export function RecruitmentForm({ open }: { open: boolean }) {
     );
   }
 
-  // Keyboard and screen-reader users land on the first field to fix, after
-  // the errors have rendered.
-  const focusFirstError = () =>
-    requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLElement>('form [aria-invalid="true"]')
-        ?.focus(),
-    );
-
   const review = (e: React.FormEvent) => {
     e.preventDefault();
     const parsed = recruitmentApplicationSchema.safeParse(values);
@@ -255,7 +253,6 @@ export function RecruitmentForm({ open }: { open: boolean }) {
     }
     setErrors({});
     setStep("review");
-    window.scrollTo({ top: 0 });
   };
 
   const submit = async () => {
@@ -269,7 +266,6 @@ export function RecruitmentForm({ open }: { open: boolean }) {
       const res = await fetch("/api/recruitments", { method: "POST", body });
       if (res.status === 201) {
         setStep("done");
-        window.scrollTo({ top: 0 });
         return;
       }
       const data = await res.json().catch(() => ({}));
@@ -541,6 +537,17 @@ function Layout({
   filled?: number;
   children: React.ReactNode;
 }) {
+  // A new step starts at its own content. Scrolling to the top of the page
+  // left phones on the header card, with "APPLICATION SENT!" below the fold.
+  const content = useRef<HTMLDivElement>(null);
+  const shown = useRef(step);
+  useEffect(() => {
+    if (shown.current === step) return;
+    shown.current = step;
+    content.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    // Moves screen readers along too.
+    content.current?.focus({ preventScroll: true });
+  }, [step]);
   return (
     // Arriving from the landing page's RECRUITING strip, the page rises in
     // under the card's morph; leaving by BACK TO ORBIT it fades out fast.
@@ -604,7 +611,15 @@ function Layout({
             </PixelFrame>
           </aside>
 
-          <div className="flex flex-col gap-6 lg:col-span-3">{children}</div>
+          {/* Laptops fit the header card above it as well: the large margin
+              there means "scroll to the top". */}
+          <div
+            ref={content}
+            tabIndex={-1}
+            className="flex scroll-mt-28 flex-col gap-6 outline-none lg:col-span-3 lg:scroll-mt-[60rem]"
+          >
+            {children}
+          </div>
         </div>
       </div>
     </ViewTransition>
@@ -655,10 +670,16 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div className={cn("flex flex-col gap-3", wide && "sm:col-span-2")}>
+    <div
+      data-invalid={!!error}
+      className={cn(
+        "flex scroll-mt-28 flex-col gap-3",
+        wide && "sm:col-span-2",
+      )}
+    >
       <Label htmlFor={id}>
         {label}
-        {required && <span className="text-brand-light">*</span>}
+        {required && <span className="ml-2 text-brand-light">*</span>}
       </Label>
       {children}
       {hint && (
@@ -695,9 +716,7 @@ function CvPicker({
           file ? "text-foreground" : "text-muted-foreground",
         )}
       >
-        <span className="truncate">
-          {file ? file.name : "Optional · no file chosen"}
-        </span>
+        <span className="truncate">{file ? file.name : "Optional"}</span>
         {file && (
           <span className="ml-2 shrink-0 text-muted-foreground">
             {(file.size / 1024).toFixed(0)} KB

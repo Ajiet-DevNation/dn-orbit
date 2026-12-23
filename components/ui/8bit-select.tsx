@@ -73,8 +73,8 @@ function SelectTrigger({ children, ...props }: BitSelectTriggerProps) {
   return (
     <div
       className={cn(
-        // w-full + min-w-0 so the trigger fills its column and can shrink,
-        // letting a long value truncate (line-clamp) instead of overflowing.
+        // w-full + min-w-0 so the trigger fills its column and can shrink; a
+        // long value then wraps to a second line instead of being cut.
         FIELD_FRAME,
         "w-full",
         className,
@@ -84,8 +84,7 @@ function SelectTrigger({ children, ...props }: BitSelectTriggerProps) {
       <ShadcnSelectTrigger
         {...props}
         className={cn(
-          // min-w-0 on the value child lets line-clamp-1 truncate it.
-          "w-full min-w-0 rounded-none border-0 px-3.5 shadow-none ring-0 focus-visible:ring-0 data-[size=default]:h-11 *:data-[slot=select-value]:min-w-0",
+          "w-full min-w-0 rounded-none border-0 px-3.5 shadow-none ring-0 focus-visible:ring-0 whitespace-normal text-left data-[size=default]:h-auto data-[size=default]:min-h-11 *:data-[slot=select-value]:line-clamp-2 *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:leading-snug",
           FIELD_TEXT,
           className,
         )}

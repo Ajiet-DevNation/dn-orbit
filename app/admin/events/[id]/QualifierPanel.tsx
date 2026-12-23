@@ -2,6 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import {
+  type PixelColumn,
+  PixelDataTable,
+} from "@/components/admin/PixelDataTable";
 import { toast } from "@/components/ui/8bit-toast";
 import { useConfirm } from "@/components/ui/PixelConfirm";
 import { PixelModal } from "@/components/ui/PixelModal";
@@ -41,7 +45,7 @@ export interface QualifierRow {
 
 const badge = "retro inline-block border-2 px-2 py-1 text-[8px]";
 const btn =
-  "retro border-2 px-3 py-2 text-[8px] transition-colors disabled:opacity-40";
+  "retro border-2 px-3 py-2 text-[8px] transition-colors disabled:opacity-40 max-md:min-h-11";
 const testBtn = `${btn} border-white/20 text-white/80 hover:border-brand`;
 const realBtn = `${btn} border-brand text-brand-light hover:bg-brand/10`;
 const field =
@@ -281,6 +285,85 @@ export function QualifierPanel({
     });
   };
 
+  const boardColumns: PixelColumn<QualifierRow>[] = [
+    {
+      key: "rank",
+      header: "RANK",
+      card: "field",
+      // Teams that haven't started all tie: a column of 1s says nothing.
+      render: (r) => (r.solved.length || r.hints ? r.rank : "—"),
+    },
+    {
+      key: "team",
+      header: "TEAM",
+      card: "heading",
+      render: (r) => (
+        <div className="min-w-[6rem] wrap-anywhere">
+          {r.name}
+          <span className="ml-2 text-zinc-400">({r.size})</span>
+        </div>
+      ),
+    },
+    {
+      key: "year",
+      header: "YEAR",
+      render: (r) => <span className="text-zinc-400">{r.group ?? "—"}</span>,
+    },
+    { key: "pts", header: "PTS", render: (r) => r.score },
+    {
+      key: "locks",
+      header: "LOCKS",
+      render: (r) => (
+        <span className="whitespace-nowrap">
+          {LOCKS.map((l) => (r.solved.includes(l.n) ? l.n : "·")).join(" ")}
+        </span>
+      ),
+    },
+    { key: "hints", header: "HINTS", render: (r) => r.hints },
+    {
+      key: "reached",
+      header: "REACHED",
+      render: (r) => (
+        <span className="text-zinc-400">
+          {r.lastAt ? istLabel(r.lastAt) : "—"}
+        </span>
+      ),
+    },
+    {
+      key: "proposal",
+      header: "PROPOSAL",
+      render: (r) => (
+        <span>
+          <ProposalBadge row={r} />
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      header: "ACTIONS",
+      align: "right",
+      render: (r) => (
+        <div className="flex justify-end gap-2 whitespace-nowrap">
+          <button
+            type="button"
+            onClick={() => setTest(r, !r.isTest)}
+            disabled={!!busy}
+            className={`${btn} border-white/15 text-white/50 hover:border-[#facc15] hover:text-[#facc15]`}
+          >
+            {r.isTest ? "MAKE REAL" : "MAKE TEST"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAnswersFor(r)}
+            className={`${btn} border-white/15 text-white/70 hover:border-brand`}
+          >
+            ANSWERS
+          </button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-4 border-2 border-brand/30 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -330,7 +413,7 @@ export function QualifierPanel({
           <span className="retro text-[8px] tracking-widest text-zinc-400">
             EMAILS
           </span>
-          <span className="text-[11px] text-zinc-500">
+          <span className="text-[11px] text-zinc-400">
             SEND TEST mails only test-team members ({testMembers}), with [TEST]
             in the subject.
           </span>
@@ -419,78 +502,16 @@ export function QualifierPanel({
       {groups.map((g) => (
         <div key={g.label} className="space-y-2">
           <span
-            className={`retro block text-[8px] tracking-widest ${g.rows === tests ? "text-[#facc15]" : "text-zinc-500"}`}
+            className={`retro block text-[8px] tracking-widest ${g.rows === tests ? "text-[#facc15]" : "text-zinc-400"}`}
           >
             {g.label} · {plural(g.rows.length, "TEAM")}
           </span>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[48rem] text-left font-mono text-xs">
-              <thead>
-                <tr className="retro text-[7px] tracking-widest text-zinc-500">
-                  <th className="py-2 pr-3 font-normal">RANK</th>
-                  <th className="py-2 pr-3 font-normal">TEAM</th>
-                  <th className="py-2 pr-3 font-normal">YEAR</th>
-                  <th className="py-2 pr-3 font-normal">PTS</th>
-                  <th className="py-2 pr-3 font-normal">LOCKS</th>
-                  <th className="py-2 pr-3 font-normal">HINTS</th>
-                  <th className="py-2 pr-3 font-normal">REACHED</th>
-                  <th className="py-2 pr-3 font-normal">PROPOSAL</th>
-                  <th className="py-2 font-normal" />
-                </tr>
-              </thead>
-              <tbody>
-                {g.rows.map((r) => (
-                  <tr
-                    key={r.teamId}
-                    className="border-t border-white/10 text-white/80"
-                  >
-                    {/* Teams that haven't started all tie: a column of 1s
-                        says nothing. */}
-                    <td className="py-2 pr-3">
-                      {r.solved.length || r.hints ? r.rank : "—"}
-                    </td>
-                    <td className="py-2 pr-3 text-white">
-                      {r.name}
-                      <span className="ml-2 text-zinc-500">({r.size})</span>
-                    </td>
-                    <td className="py-2 pr-3 text-zinc-400">
-                      {r.group ?? "—"}
-                    </td>
-                    <td className="py-2 pr-3">{r.score}</td>
-                    <td className="py-2 pr-3">
-                      {LOCKS.map((l) =>
-                        r.solved.includes(l.n) ? l.n : "·",
-                      ).join(" ")}
-                    </td>
-                    <td className="py-2 pr-3">{r.hints}</td>
-                    <td className="py-2 pr-3 text-zinc-400">
-                      {r.lastAt ? istLabel(r.lastAt) : "—"}
-                    </td>
-                    <td className="py-2 pr-3">
-                      <ProposalBadge row={r} />
-                    </td>
-                    <td className="py-2 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => setTest(r, !r.isTest)}
-                        disabled={!!busy}
-                        className={`${btn} mr-2 border-white/15 text-white/50 hover:border-[#facc15] hover:text-[#facc15]`}
-                      >
-                        {r.isTest ? "MAKE REAL" : "MAKE TEST"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAnswersFor(r)}
-                        className={`${btn} border-white/15 text-white/70 hover:border-brand`}
-                      >
-                        ANSWERS
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <PixelDataTable
+            data={g.rows}
+            columns={boardColumns}
+            rowKey={(r) => r.teamId}
+            dense
+          />
         </div>
       ))}
       <AnswersModal
@@ -521,10 +542,10 @@ function ProposalBadge({ row: r }: { row: QualifierRow }) {
           WAITING
         </span>
       ) : (
-        <span className="text-zinc-600">no email</span>
+        <span className="text-zinc-400">no email</span>
       )}
       {r.decision && r.decision !== r.proposal && (
-        <span className="ml-2 text-[10px] text-zinc-500">now {r.decision}</span>
+        <span className="ml-2 text-[10px] text-zinc-400">now {r.decision}</span>
       )}
     </>
   );
@@ -565,7 +586,9 @@ function EmailRow({
         {title}
       </span>
       <p className="text-[11px] leading-relaxed text-zinc-400">{note}</p>
-      <div className="flex flex-wrap gap-2 sm:justify-end">{children}</div>
+      <div className="flex flex-wrap gap-3 max-md:gap-4 sm:justify-end">
+        {children}
+      </div>
     </div>
   );
 }
@@ -600,7 +623,8 @@ function DateTimeField({
   return (
     <div className="flex w-full flex-col gap-1 font-mono text-[11px] text-zinc-400">
       {label}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Phones: CALENDAR gets its own full-width row. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-2 sm:flex sm:flex-wrap">
         <input
           aria-label={`${label} date, DD-MM-YYYY`}
           placeholder="DD-MM-YYYY"
@@ -610,7 +634,7 @@ function DateTimeField({
           onChange={(e) =>
             onChange({ ...value, date: maskDate(e.target.value) })
           }
-          className={`${field} w-32`}
+          className={`${field} w-full sm:w-32`}
         />
         <input
           aria-label={`${label} time, 24-hour HH:MM`}
@@ -623,12 +647,12 @@ function DateTimeField({
           }
           className={`${field} w-20`}
         />
-        <span className="relative">
+        <span className="relative max-sm:col-span-2">
           <button
             type="button"
             aria-label={`Pick ${label.toLowerCase()} on a calendar`}
             onClick={() => picker.current?.showPicker?.()}
-            className={`${btn} border-white/15 text-white/70 hover:border-brand`}
+            className={`${btn} border-white/15 text-white/70 hover:border-brand max-sm:w-full`}
           >
             CALENDAR
           </button>
@@ -784,10 +808,13 @@ function WindowCard({
               className={`${field} w-20`}
             />
           </label>
-          <fieldset className="flex flex-wrap items-center gap-3">
+          <fieldset className="flex flex-wrap items-center gap-3 max-md:gap-x-2">
             <legend className="mb-1">LOCKS</legend>
             {LOCKS.map((l) => (
-              <label key={l.n} className="flex items-center gap-1">
+              <label
+                key={l.n}
+                className="flex items-center gap-1.5 max-md:min-h-11 max-md:min-w-11"
+              >
                 <input
                   type="checkbox"
                   checked={locks.includes(l.n)}
@@ -798,7 +825,7 @@ function WindowCard({
                         : ls.filter((n) => n !== l.n),
                     )
                   }
-                  className="accent-[#a78bfa]"
+                  className="accent-[#a78bfa] max-md:size-5"
                 />
                 {l.n}
               </label>
@@ -1056,7 +1083,7 @@ function AnswersModal({
               className="flex flex-wrap items-center justify-between gap-3 border-2 border-white/10 p-3"
             >
               <span className="flex flex-col gap-1">
-                <span className="retro text-[8px] text-zinc-500">
+                <span className="retro text-[8px] text-zinc-400">
                   LOCK {a.lock} · {a.title}
                 </span>
                 <span className="select-all text-white">{a.answer}</span>

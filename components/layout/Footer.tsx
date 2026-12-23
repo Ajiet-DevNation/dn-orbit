@@ -154,14 +154,14 @@ export function Footer() {
 
       {/* Bottom bar */}
       <div className="relative mx-auto mt-16 flex max-w-6xl flex-col items-center justify-between gap-3 border-t border-white/10 pt-7 sm:flex-row">
-        <p className="retro text-[10px] tracking-[0.2em] text-zinc-500">
+        <p className="retro text-center text-[10px] leading-relaxed tracking-[0.2em] text-zinc-500 sm:text-left">
           © 2026 DEVNATION · ALL RIGHTS RESERVED
         </p>
         <a
           href="https://github.com/Ajiet-DevNation"
           target="_blank"
           rel="noopener noreferrer"
-          className="retro flex items-center gap-2 text-[10px] tracking-[0.2em] text-zinc-500 transition-colors hover:text-brand-light"
+          className="retro flex items-center gap-2 text-center text-[10px] leading-relaxed tracking-[0.2em] text-zinc-500 transition-colors hover:text-brand-light"
         >
           <FaGithub className="size-3.5" /> MADE BY DEVNATION{" "}
           <span className="text-brand-light">♥</span>

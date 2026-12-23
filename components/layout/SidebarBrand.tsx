@@ -2,7 +2,7 @@ import Image from "next/image";
 
 export function SidebarBrand() {
   return (
-    <div className="border-b-2 border-white/10 p-8">
+    <div className="p-5 md:p-8">
       <div className="flex items-center gap-4">
         <div className="relative h-12 w-16 shrink-0 overflow-hidden border-2 border-white/15 bg-[#0a0a0a]">
           <Image

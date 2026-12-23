@@ -96,7 +96,7 @@ function ProgressInput({
         }}
         className="retro w-12 border-2 border-white/15 bg-black/40 px-1.5 py-1 text-[9px] tabular-nums text-zinc-200 outline-none focus:border-brand/50 disabled:opacity-50"
       />
-      <span className="retro text-[9px] text-zinc-500">%</span>
+      <span className="retro text-[9px] text-zinc-400">%</span>
     </div>
   );
 }
@@ -221,10 +221,10 @@ export function ProjectTable({ initialProjects }: ProjectTableProps) {
     });
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (id: string, title: string) => {
     const ok = await confirm({
       title: "DELETE PROJECT",
-      message: "CONFIRM_PROJECT_DELETION? THIS ACTION IS IRREVERSIBLE.",
+      message: `Delete "${title}"? This can't be undone.`,
       confirmLabel: "DELETE",
     });
     if (!ok) return;
@@ -269,7 +269,7 @@ export function ProjectTable({ initialProjects }: ProjectTableProps) {
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <span className="retro flex h-full items-center justify-center text-[8px] text-zinc-700">
+                <span className="retro flex h-full items-center justify-center text-[8px] text-zinc-400">
                   —
                 </span>
               )}
@@ -289,10 +289,11 @@ export function ProjectTable({ initialProjects }: ProjectTableProps) {
     {
       key: "title",
       header: "PROJECT",
+      card: "heading",
       render: (p) => (
-        <div className="flex max-w-[18rem] flex-col sm:max-w-[26rem]">
-          <span className="truncate text-white font-black">{p.title}</span>
-          <span className="text-[9px] text-zinc-600 tracking-tighter uppercase line-clamp-1 break-all">
+        <div className="flex min-w-[9rem] max-w-[26rem] flex-col wrap-anywhere">
+          <span className="text-white font-black">{p.title}</span>
+          <span className="text-[9px] text-zinc-400 tracking-tighter uppercase line-clamp-1 break-all">
             {p.description || "NO DESCRIPTION"}
           </span>
         </div>
@@ -305,18 +306,18 @@ export function ProjectTable({ initialProjects }: ProjectTableProps) {
         p.source === "github" ? (
           // Org imports have no member lead — name the source instead of an
           // empty cell, and show the repo as the identifying detail.
-          <div className="flex flex-col">
+          <div className="flex min-w-[7rem] flex-col wrap-anywhere">
             <span className="text-white font-black">GITHUB IMPORT</span>
-            <span className="text-[9px] text-zinc-700 tracking-widest">
+            <span className="text-[9px] text-zinc-400 tracking-widest">
               {p.githubRepoFullName ?? "—"}
             </span>
           </div>
         ) : (
-          <div className="flex flex-col">
+          <div className="flex min-w-[7rem] flex-col wrap-anywhere">
             <span className="text-white font-black">
               {p.leadName.toUpperCase()}
             </span>
-            <span className="text-[9px] text-zinc-700 tracking-widest">
+            <span className="text-[9px] text-zinc-400 tracking-widest">
               {p.leadGithub ? `@${p.leadGithub}` : "—"}
             </span>
           </div>
@@ -326,7 +327,7 @@ export function ProjectTable({ initialProjects }: ProjectTableProps) {
       key: "status",
       header: "STATUS",
       render: (p) => (
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 @max-[18rem]:flex-wrap @max-[18rem]:justify-end @[52rem]:@max-5xl:flex-col @[52rem]:@max-5xl:items-start">
           <Select
             value={p.status}
             onValueChange={(v) => handleStatus(p.id, v as ProjectStatus)}
@@ -334,7 +335,7 @@ export function ProjectTable({ initialProjects }: ProjectTableProps) {
           >
             <SelectTrigger
               aria-label={`Set status for ${p.title}`}
-              className="min-w-[8.5rem] data-[size=default]:h-9"
+              className="min-w-[8.5rem] data-[size=default]:min-h-9"
             >
               <SelectValue />
             </SelectTrigger>
@@ -380,7 +381,7 @@ export function ProjectTable({ initialProjects }: ProjectTableProps) {
       header: "ACTIONS",
       align: "right",
       render: (p) => (
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 @[52rem]:@max-5xl:flex-col">
           {p.reviewStatus !== "approved" && (
             <button
               type="button"
@@ -404,7 +405,7 @@ export function ProjectTable({ initialProjects }: ProjectTableProps) {
           <button
             type="button"
             disabled={isPending}
-            onClick={() => handleDelete(p.id)}
+            onClick={() => handleDelete(p.id, p.title)}
             className={`${btn} border-red-500/40 text-red-400 hover:bg-red-500/10`}
           >
             DELETE

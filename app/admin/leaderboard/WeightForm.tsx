@@ -86,7 +86,7 @@ export function WeightForm({ initialWeights }: WeightFormProps) {
           <div key={item.key} className="space-y-2">
             <div className="flex justify-between items-end">
               {/* Visual heading only — the slider itself carries the aria-label. */}
-              <span className="retro text-[9px] uppercase tracking-widest text-zinc-500">
+              <span className="retro text-[9px] uppercase tracking-widest text-zinc-400">
                 {item.label}
               </span>
               <span className="retro text-[9px] text-white">
@@ -104,13 +104,13 @@ export function WeightForm({ initialWeights }: WeightFormProps) {
           </div>
         ))}
 
-        <div className="border-t-2 border-white/10 pt-4 flex justify-between items-center">
+        <div className="border-t-2 border-white/10 pt-4 flex flex-wrap justify-between items-center gap-3">
           <div className="flex flex-col gap-1">
-            <span className="retro text-[8px] text-zinc-600 uppercase tracking-widest">
+            <span className="retro text-[8px] text-zinc-400 uppercase tracking-widest">
               TOTAL
             </span>
             <span
-              className={`retro text-lg ${
+              className={`retro whitespace-nowrap text-base sm:text-lg ${
                 isValid ? "text-white" : "animate-pulse text-red-500"
               }`}
             >
@@ -138,17 +138,18 @@ export function WeightForm({ initialWeights }: WeightFormProps) {
           <span className="retro text-[9px] uppercase tracking-widest text-brand-light">
             OPEN SOURCE · GITHUB
           </span>
-          <p className="retro text-[8px] leading-relaxed text-zinc-600 uppercase tracking-widest">
+          <p className="retro text-[8px] leading-relaxed text-zinc-400 uppercase tracking-widest">
             Merged PRs to repos a member doesn&apos;t own. Boosts their GitHub
             score.
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        {/* items-end: one label wraps on phones; the boxes still line up. */}
+        <div className="grid grid-cols-2 items-end gap-4">
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="os-min-stars"
-              className="retro text-[8px] uppercase tracking-widest text-zinc-500"
+              className="retro text-[8px] uppercase tracking-widest text-zinc-400"
             >
               MIN UPSTREAM STARS
             </label>
@@ -166,7 +167,7 @@ export function WeightForm({ initialWeights }: WeightFormProps) {
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="os-per-pr"
-              className="retro text-[8px] uppercase tracking-widest text-zinc-500"
+              className="retro text-[8px] uppercase tracking-widest text-zinc-400"
             >
               POINTS PER PR
             </label>
@@ -192,7 +193,7 @@ export function WeightForm({ initialWeights }: WeightFormProps) {
         >
           {isPending ? "SAVING…" : "SAVE WEIGHTS"}
         </Button>
-        <p className="retro text-[8px] text-zinc-600 text-center uppercase tracking-widest leading-relaxed">
+        <p className="retro text-[8px] text-zinc-400 text-center uppercase tracking-widest leading-relaxed">
           Changing these triggers a full leaderboard recalculation on the next
           cron run.
         </p>

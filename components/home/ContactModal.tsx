@@ -49,7 +49,7 @@ export function ContactModal({ open, onOpenChange }: ContactModalProps) {
               </p>
               <a
                 href={`mailto:${c.email}`}
-                className="mt-1.5 block truncate text-[11px] text-white hover:text-brand-light sm:text-sm"
+                className="mt-1.5 block break-all text-[11px] text-white hover:text-brand-light sm:text-sm"
                 title={c.email}
               >
                 {c.email}

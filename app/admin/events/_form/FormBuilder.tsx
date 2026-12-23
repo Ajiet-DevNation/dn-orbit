@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { PixelFormField } from "@/app/(main)/events/[id]/register/PixelFormField";
 import { Button } from "@/components/ui/8bit-button";
-import { Input } from "@/components/ui/8bit-input";
+import { FIELD_ERROR, Input } from "@/components/ui/8bit-input";
 import { Label } from "@/components/ui/8bit-label";
 import {
   Select,
@@ -57,7 +57,7 @@ function IconBtn({
       type="button"
       {...props}
       className={cn(
-        "retro flex size-7 items-center justify-center border-2 text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-25",
+        "retro flex size-11 shrink-0 items-center md:size-7 justify-center border-2 text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-25",
         danger
           ? "border-[#ef4444]/50 text-[#ef4444] hover:bg-[#ef4444] hover:text-black"
           : "border-white/25 text-white/70 hover:border-brand hover:text-brand-light",
@@ -72,11 +72,14 @@ export function FormBuilder({
   value,
   onChange,
   audience = "public",
+  showErrors = false,
 }: {
   value: FormFieldDef[];
   onChange: (next: FormFieldDef[]) => void;
   /** Drives which default fields are auto-collected (USN for college/members). */
   audience?: EventAudience;
+  /** Marks questions without a label, after a save was refused. */
+  showErrors?: boolean;
 }) {
   // Fields the registration form always collects — shown here (locked) so admins
   // don't re-create Name / Email / USN as custom questions (which caused
@@ -177,7 +180,9 @@ export function FormBuilder({
             {/* Card header: index + reorder / delete */}
             <div className="flex items-center justify-between gap-2">
               <span className="retro text-[9px] tracking-widest text-brand-light">
-                QUESTION {idx + 1}
+                {/* Short on phones, beside three 44px buttons. */}
+                <span className="sm:hidden">Q{idx + 1}</span>
+                <span className="max-sm:hidden">QUESTION {idx + 1}</span>
               </span>
               <div className="flex gap-2">
                 <IconBtn
@@ -206,7 +211,10 @@ export function FormBuilder({
 
             {/* Label + type */}
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
+              <div
+                data-invalid={showErrors && !f.label.trim()}
+                className="grid scroll-mt-28 content-start gap-2"
+              >
                 <Label htmlFor={`${f.id}-label`}>
                   QUESTION <span className="text-brand-light">*</span>
                 </Label>
@@ -214,8 +222,12 @@ export function FormBuilder({
                   id={`${f.id}-label`}
                   value={f.label}
                   placeholder="e.g. T-shirt size"
+                  aria-invalid={showErrors && !f.label.trim()}
                   onChange={(e) => update(f.id, { label: e.target.value })}
                 />
+                {showErrors && !f.label.trim() && (
+                  <p className={FIELD_ERROR}>Add a label</p>
+                )}
               </div>
               <div className="grid gap-2">
                 <Label htmlFor={`${f.id}-type`}>TYPE</Label>
@@ -305,7 +317,7 @@ export function FormBuilder({
                 ))}
                 <button
                   type="button"
-                  className="retro w-fit border-2 border-brand/50 px-3 py-1.5 text-[8px] tracking-widest text-brand-light transition-colors hover:bg-brand hover:text-black"
+                  className="retro w-fit border-2 border-brand/50 px-3 py-1.5 max-md:min-h-11 text-[8px] tracking-widest text-brand-light transition-colors hover:bg-brand hover:text-black"
                   onClick={() =>
                     update(f.id, {
                       options: [
@@ -324,8 +336,8 @@ export function FormBuilder({
                 to an earlier choice question (branching forms). */}
             {condCandidates.length > 0 && (
               <div className="grid gap-2 border-t-2 border-white/10 pt-4">
-                <Label className="inline-flex items-center gap-2">
-                  <span aria-hidden className="text-brand-light">
+                <Label>
+                  <span aria-hidden className="mr-2 text-brand-light">
                     ⑂
                   </span>
                   SHOW ONLY IF{" "}

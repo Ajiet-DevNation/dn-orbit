@@ -35,7 +35,7 @@ export function LeaderboardPreview({ rows }: { rows: PreviewRow[] }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4 border-b-2 border-white/10 pb-2">
-        <span className="retro text-[9px] tracking-widest text-zinc-500">
+        <span className="retro text-[9px] tracking-widest text-zinc-400">
           {query
             ? "PREVIEW_TELEMETRY (SEARCH)"
             : `PREVIEW_TELEMETRY (TOP_${TOP_N})`}
@@ -56,33 +56,33 @@ export function LeaderboardPreview({ rows }: { rows: PreviewRow[] }) {
 
       <div className="border-2 border-white/10 divide-y-2 divide-zinc-900 overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="retro px-5 py-10 text-center text-[9px] text-zinc-600">
+          <div className="retro px-5 py-10 text-center text-[9px] text-zinc-400">
             NO MATCHING ENTRIES
           </div>
         ) : (
           filtered.map((s) => (
             <div
               key={s.id}
-              className="p-4 flex items-center justify-between hover:bg-zinc-950 transition-colors group"
+              className="p-4 flex items-center justify-between gap-4 hover:bg-zinc-950 transition-colors group"
             >
-              <div className="flex items-center gap-6">
-                <span className="retro text-xl text-zinc-700 group-hover:text-brand-light transition-colors">
+              <div className="flex min-w-0 items-center gap-3 sm:gap-6">
+                <span className="retro text-base text-zinc-400 sm:text-xl group-hover:text-brand-light transition-colors">
                   {s.position.toString().padStart(2, "0")}
                 </span>
-                <div className="flex flex-col">
-                  <span className="retro text-[10px] uppercase tracking-tight text-white">
+                <div className="flex min-w-0 flex-col">
+                  <span className="retro wrap-anywhere text-[9px] leading-relaxed sm:text-[10px] uppercase tracking-tight text-white">
                     {s.name || "ANONYMOUS"}
                   </span>
-                  <span className="retro text-[8px] text-zinc-600 tracking-widest uppercase">
+                  <span className="retro text-[8px] text-zinc-400 tracking-widest uppercase">
                     {s.branch} ({s.year}y)
                   </span>
                 </div>
               </div>
-              <div className="text-right">
-                <div className="retro text-base text-brand-light tabular-nums">
+              <div className="shrink-0 text-right">
+                <div className="retro text-sm text-brand-light tabular-nums sm:text-base">
                   {s.totalScore.toFixed(2)}
                 </div>
-                <div className="retro text-[8px] text-zinc-700 uppercase tracking-widest">
+                <div className="retro text-[8px] text-zinc-400 uppercase tracking-widest">
                   SCORE_VALUE
                 </div>
               </div>

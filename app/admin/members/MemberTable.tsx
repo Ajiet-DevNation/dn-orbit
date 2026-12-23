@@ -113,11 +113,11 @@ export function MemberTable({
       key: "name",
       header: "NAME",
       render: (m) => (
-        <div className="flex flex-col">
+        <div className="flex min-w-[10rem] flex-col wrap-anywhere">
           <span className="text-white font-black">
             {m.name ? toTitleCase(m.name) : "—"}
           </span>
-          <span className="text-[9px] text-zinc-600 tracking-tighter">
+          <span className="text-[9px] text-zinc-400 tracking-tighter">
             {m.email}
           </span>
         </div>
@@ -136,7 +136,7 @@ export function MemberTable({
           className={`retro inline-block border-2 px-2 py-1 text-[8px] ${
             canAccessAdmin(m.role)
               ? "border-brand bg-brand text-black"
-              : "border-white/10 text-zinc-500"
+              : "border-white/10 text-zinc-400"
           }`}
         >
           {(ROLE_LABELS[m.role as Role] ?? m.role).toUpperCase()}
@@ -166,7 +166,7 @@ export function MemberTable({
             >
               <SelectTrigger
                 aria-label={`Set role for ${m.name ?? m.id}`}
-                className="w-[190px] data-[size=default]:h-9"
+                className="w-[190px] data-[size=default]:min-h-9"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -179,7 +179,7 @@ export function MemberTable({
               </SelectContent>
             </Select>
           ) : (
-            <span className="retro text-[10px] text-zinc-600">LOCKED</span>
+            <span className="retro text-[10px] text-zinc-400">LOCKED</span>
           )}
         </div>
       ),
@@ -194,13 +194,13 @@ export function MemberTable({
             <CommandInput
               value={query}
               onValueChange={setQuery}
-              placeholder="SEARCH · NAME, USN, ROLE, BRANCH, YEAR…"
+              placeholder="SEARCH NAME, USN, ROLE…"
               aria-label="Search members"
               className="text-[10px] uppercase tracking-wider"
             />
           </Command>
         </div>
-        <span className="retro px-1.5 text-[8px] tracking-widest text-zinc-600">
+        <span className="retro px-1.5 text-[8px] tracking-widest text-zinc-400">
           {filtered.length === initialMembers.length
             ? `${initialMembers.length} MEMBERS`
             : `${filtered.length} / ${initialMembers.length} MATCH`}

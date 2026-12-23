@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
-import { TERMINAL_COMMANDS } from "@/lib/qualifier-terminal";
+import { HELP, TERMINAL_COMMANDS } from "@/lib/qualifier-terminal";
 
 type Line = { kind: "in" | "out"; text: string };
 
@@ -165,7 +165,10 @@ export function TerminalLock() {
             COMMANDS
           </span>
           <span className="text-[11px] text-muted-foreground">
-            Click to use · ↑ ↓ for history
+            <span className="pointer-coarse:hidden">
+              Click to use · ↑ ↓ for history
+            </span>
+            <span className="hidden pointer-coarse:inline">Tap to use</span>
           </span>
         </div>
         <ul className="grid gap-2 sm:grid-cols-2">
@@ -197,15 +200,41 @@ export function TerminalLock() {
 const Log = memo(function Log({ lines }: { lines: Line[] }) {
   return (
     <div role="log" aria-live="polite">
-      {lines.map((l, i) => (
-        <pre
+      {lines.map((l, i) =>
+        l.text === HELP ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: an append-only log
-          key={i}
-          className={`whitespace-pre-wrap break-words ${l.kind === "in" ? "text-white" : ""}`}
-        >
-          {l.text}
-        </pre>
-      ))}
+          <HelpText key={i} />
+        ) : (
+          <pre
+            // biome-ignore lint/suspicious/noArrayIndexKey: an append-only log
+            key={i}
+            className={`whitespace-pre-wrap break-words ${l.kind === "in" ? "text-white" : ""}`}
+          >
+            {l.text}
+          </pre>
+        ),
+      )}
     </div>
   );
 });
+
+// `help` prints two space-padded columns, which wrap into each other on a
+// phone. Same words, laid out: stacked there, two columns from sm up.
+function HelpText() {
+  return (
+    <div>
+      COMMANDS:
+      <dl className="pl-[2ch]">
+        {TERMINAL_COMMANDS.map((c) => (
+          <div
+            key={c.usage}
+            className="max-sm:mt-1.5 sm:grid sm:grid-cols-[20ch_1fr]"
+          >
+            <dt className="max-sm:text-white">{c.usage}</dt>
+            <dd className="max-sm:pl-[2ch]">{c.does}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}

@@ -326,7 +326,7 @@ function TeamMembers({
             <span className="retro text-[9px] text-brand-light">
               {String(i + 1).padStart(2, "0")}
             </span>
-            <span className="min-w-0 flex-1 truncate">{m.name}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere">{m.name}</span>
             {m.you && (
               <span className="retro text-[8px] text-muted-foreground">
                 YOU

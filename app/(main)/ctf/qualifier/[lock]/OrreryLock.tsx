@@ -6,7 +6,7 @@ const PLAY_MS = 800;
 const frame = (t: number) => `/api/ctf/qualifier/orrery/${t}`;
 
 const BTN =
-  "retro border-2 border-white/15 px-3 py-2 text-[9px] text-white/80 transition-colors hover:border-brand disabled:opacity-40";
+  "retro whitespace-nowrap border-2 border-white/15 px-3 py-2 text-[9px] max-sm:min-h-11 max-sm:px-0 text-white/80 transition-colors hover:border-brand disabled:opacity-40";
 
 /** Lock 4: the orrery, one server-drawn frame per tick, with step and play
  *  controls. Keys: ← → step one tick, Shift for ten. */
@@ -90,7 +90,8 @@ export function OrreryLock({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-2">
+      {/* Phones: PLAY across the top, the five steps in one row below it. */}
+      <div className="grid grid-cols-5 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center">
         <button
           type="button"
           className={BTN}
@@ -120,7 +121,7 @@ export function OrreryLock({
           aria-pressed={playing}
           onClick={() => setPlaying((p) => !p)}
           disabled={tick >= maxTick}
-          className={`${BTN} min-w-20 border-brand text-brand-light`}
+          className={`${BTN} order-first col-span-5 border-brand sm:order-none sm:min-w-20 text-brand-light`}
         >
           {playing ? "PAUSE" : "▶ PLAY"}
         </button>

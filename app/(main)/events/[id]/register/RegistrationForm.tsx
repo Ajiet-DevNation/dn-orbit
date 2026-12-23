@@ -16,6 +16,7 @@ import {
 import { toast } from "@/components/ui/8bit-toast";
 import { PixelArrow, PixelCheck } from "@/components/ui/PixelIcons";
 import { RollNumberInput } from "@/components/ui/roll-number-input";
+import { focusFirstError } from "@/lib/focus-error";
 import {
   AUDIENCE_BADGE_LABELS,
   type EventAudience,
@@ -268,6 +269,7 @@ export function RegistrationForm({
   ) => {
     if (data.fields && Object.keys(data.fields).length > 0) {
       setErrors(data.fields);
+      focusFirstError();
       toast.error(
         status === 422
           ? "Please fix the highlighted fields"
@@ -290,6 +292,7 @@ export function RegistrationForm({
     });
     if (!local.ok) {
       setErrors(local.errors);
+      focusFirstError();
       toast.error("Please fix the highlighted fields");
       return;
     }
@@ -348,6 +351,7 @@ export function RegistrationForm({
     const checked = validateTeamChoice(choice);
     if (!checked.ok) {
       setErrors(checked.errors);
+      focusFirstError();
       toast.error("Please fix the highlighted fields");
       return;
     }
